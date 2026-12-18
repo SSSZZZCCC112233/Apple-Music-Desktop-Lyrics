@@ -5,7 +5,7 @@ int main() {
     // Negative monitor coordinates and line at the very top of the clip.
     RECT bounds{-1500, 40, -500, 900}, area{-858, 120, -500, 848};
     auto crop = region(bounds, area, 1000, 860);
-    if (crop.left != 660 || crop.top != 80 || crop.right != 955 || crop.bottom != 550)
+    if (crop.left != 660 || crop.top != 80 || crop.right != 955 || crop.bottom != 808)
         return 1;
     auto empty = region(bounds, area, 100, 100);
     if (empty.right != 0)

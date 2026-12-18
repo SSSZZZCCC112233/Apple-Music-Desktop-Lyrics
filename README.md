@@ -6,7 +6,7 @@
 
 A lightweight, click-through lyrics overlay for Apple Music on Windows 11. [Read the English guide](README.en.md).
 
-**[下载 v0.2.2 安装包](https://github.com/SSSZZZCCC112233/Apple-Music-Desktop-Lyrics/releases/download/v0.2.2/AppleMusicLyrics-Setup-0.2.2-x64.exe)** · [首版说明与校验文件](https://github.com/SSSZZZCCC112233/Apple-Music-Desktop-Lyrics/releases/tag/v0.2.2) · [反馈问题](https://github.com/SSSZZZCCC112233/Apple-Music-Desktop-Lyrics/issues)
+**[下载已发布的 v0.2.2 安装包](https://github.com/SSSZZZCCC112233/Apple-Music-Desktop-Lyrics/releases/download/v0.2.2/AppleMusicLyrics-Setup-0.2.2-x64.exe)** · [首版说明与校验文件](https://github.com/SSSZZZCCC112233/Apple-Music-Desktop-Lyrics/releases/tag/v0.2.2) · [反馈问题](https://github.com/SSSZZZCCC112233/Apple-Music-Desktop-Lyrics/issues)
 
 ![透明双行歌词和悬停控制栏](docs/images/overlay.png)
 
@@ -43,8 +43,10 @@ A lightweight, click-through lyrics overlay for Apple Music on Windows 11. [Read
 ## 同步与限制
 
 - 当前按行跟随，第二行通常显示下一句。未取得可靠逐字时间或配对译文。无同步歌词时可能只显示歌曲信息。无法确认喜爱状态时不会修改资料库。
-- **歌词前的 ≈ 表示尾段估算。** Apple Music 有时会在歌曲结束前停止滚动。浮窗会根据本曲已观察到的换行间隔、重复段落、剩余行数和播放进度继续换行。直接跳到尾段、间奏或长尾奏可能造成偏差。控制栏出现后，可滚动鼠标滚轮校正行号。
-- 早期核心版本在一台机器上对照 5 首歌曲。144 次有可靠参照的换行中，131 次在原生高亮后 0–300 毫秒内显示正确行，约 **90.97%**。另有 39 次缺少可靠参照。v0.2.2 未重复该实测，尾段估算不计入精确同步成绩。[测量方式和分组数据](docs/DEVELOPMENT.md)
+- **v0.2.3 的尾段同步**　普通段落跟随原生面板，面板停止滚动后可按经核对的行时间继续显示。没有可靠时间时显示“手动”，控制栏出现后可滚动鼠标滚轮浏览。旧版按平均间隔换行的方式已移除。
+- **本地优先**　托盘 → “本曲选择 LRC / TTML…”可给当前播放临时指定时间文件。长期使用可打开本地歌词目录，放入 `艺人 - 曲名.lrc` 或 `艺人 - 曲名.ttml`，非法文件名字符换成下划线，选择“恢复自动匹配并重试”。支持 UTF-8、最大 512 KiB。TTML 读取带绝对 begin 时间的段落，可选 end，暂不支持相对时间与逐词动画。文件版本由用户确认。
+- **可选联网**　托盘 → “允许联网匹配时间轴（LRCLIB）”默认关闭。启用后，未匹配本地文件时会向 [LRCLIB](https://lrclib.net/docs) 发送曲名、艺人、可用的专辑名与时长。精确查询没有可用数据时可再用曲名搜索一次。不会发送 Apple 账号或歌词正文。返回的时间轴要通过原生歌词行序核对，备用搜索还需连续播放以校准。托盘菜单会显示匹配状态。
+- 早期核心版本在一台机器上对照 5 首歌曲。144 次有可靠参照的换行中，131 次在原生高亮后 0–300 毫秒内显示正确行，约 **90.97%**。另有 39 次缺少可靠参照。v0.2.3 尚未重新测量这一指标。[测量方式和分组数据](docs/DEVELOPMENT.md)
 
 ## 迭代方向
 
@@ -56,7 +58,7 @@ A lightweight, click-through lyrics overlay for Apple Music on Windows 11. [Read
 
 ## 隐私与开发
 
-程序通过 Windows 媒体会话和辅助功能读取本机 Apple Music 的状态与歌词。歌词和封面仅在内存中处理。偏好设置保存在 `%LOCALAPPDATA%\AppleMusicLyrics\preferences.json`。卸载会移除登录启动项，保留个人偏好。
+程序通过 Windows 媒体会话和辅助功能读取本机 Apple Music 的状态与歌词。程序不会将获取的歌词和封面写入磁盘。偏好设置保存在 `%LOCALAPPDATA%\AppleMusicLyrics\preferences.json`。卸载会移除登录启动项，保留个人偏好。
 
 [构建与测试](docs/DEVELOPMENT.md) · [参与开发](CONTRIBUTING.md) · [MIT 许可证](LICENSE)
 

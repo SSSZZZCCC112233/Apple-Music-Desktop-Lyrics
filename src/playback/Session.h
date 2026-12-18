@@ -7,6 +7,8 @@ struct MediaEvent {
     int64_t position{}, duration{};
     bool playing{}, newItem{};
     uint64_t tick{};
+    std::wstring album;
+    int64_t age{};
 };
 struct Snapshot : MediaEvent {
     uint64_t epoch{};

@@ -25,7 +25,7 @@ struct LastSample {
 };
 inline RECT region(RECT bounds, RECT area, int width, int height) {
     RECT c{area.left - bounds.left + 18, area.top - bounds.top, area.right - bounds.left - 45,
-           std::min(area.bottom - area.top, 470L) + area.top - bounds.top};
+           area.bottom - bounds.top};
     if (c.left < 0 || c.top < 0 || c.right > width || c.bottom > height || c.right - c.left < 30 ||
         c.bottom - c.top < 30)
         return {};

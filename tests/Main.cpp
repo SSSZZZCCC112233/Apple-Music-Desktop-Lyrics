@@ -144,67 +144,6 @@ int main(int argc, char **argv) {
         CHECK(decidePanel(p) == Action::OpenInBackground);
         return 0;
     }
-    if (test == "SongTail") {
-        Frame f;
-        f.mode = Mode::Timed;
-        f.epoch = 7;
-        f.scroll = 80;
-        f.rows.resize(10);
-        for (int i = 0; i < 10; i++)
-            f.rows[i].text = std::to_wstring(i);
-        Snapshot s;
-        s.active = s.playing = true;
-        s.epoch = 7;
-        s.duration = 44000;
-        TailTimeline tail;
-        for (size_t i = 1; i <= 5; i++) {
-            s.position = (i + 1) * 4000;
-            tail.update(f, s, i);
-        }
-        f.scroll = 100;
-        for (int i = 5; i < 10; i++) {
-            f.rows[i].y = i == 5 ? 0 : 30 + 92 * (i - 6);
-            f.rows[i].height = i == 5 ? 30 : 92;
-        }
-        for (int i = 6; i < 10; i++) {
-            s.position = (i + 1) * 4000;
-            CHECK(tail.update(f, s, {}) == size_t(i));
-        }
-        s.position = 43000;
-        CHECK(tail.update(f, s, {}) == 9);
-        s.position = 28000;
-        s.relocate = true;
-        CHECK(tail.update(f, s, {}) == 6);
-        s.relocate = false;
-        f.manual = true;
-        CHECK(!tail.update(f, s, {}));
-        f.manual = false;
-        f.epoch = 8;
-        CHECK(!tail.update(f, s, {}));
-        s.epoch = 8;
-        s.duration = 299000;
-        f.rows.resize(43);
-        for (int i = 0; i < 43; i++)
-            f.rows[i].text = std::to_wstring(i);
-        for (int i = 0; i < 43; i++) {
-            f.rows[i].y = i < 34 ? -99999 : i == 34 ? 0 : 30 + (i - 35) * 92;
-            f.rows[i].height = i < 34 ? 0 : i == 34 ? 30 : 92;
-        }
-        s.position = 255000;
-        auto first = tail.update(f, s, {});
-        CHECK(first && *first >= 35 && *first < 42);
-        s.position = 288000;
-        auto later = tail.update(f, s, {});
-        CHECK(later && *later > *first);
-        s.position = 298000;
-        CHECK(tail.update(f, s, {}) == 42);
-        f.scroll = 55;
-        CHECK(!tail.update(f, s, 20));
-        f.mode = Mode::Text;
-        f.scroll = 100;
-        CHECK(!tail.update(f, s, {}));
-        return 0;
-    }
     if (test == "LineSelection") {
         Frame f;
         f.epoch = 3;

@@ -31,11 +31,20 @@ cmake --build work/full --config Release --target RenderSmoke SettingsSmoke Nati
 pwsh -NoProfile -File tests/DesktopSmoke.ps1
 ```
 
+## 验证时间轴 / Verify timing sources
+
+CTest 中的同步用例不需要网络或真实播放。可选运行 `work/full/Release/SyncTests.exe PublicExample` 请求 LRCLIB 文档里的公开样曲，只验证联网解析。该检查不会读取播放器或测量听感。
+
+The synchronization tests run offline. The optional `work/full/Release/SyncTests.exe PublicExample` checks a public LRCLIB fixture. It does not read playback or measure accuracy.
+
+- 直接匹配需曲名、艺人、可用的专辑、时长和原生行序吻合。无可用结果时可用曲名再次查询。备用候选须至少匹配 8 行和 90% 的行序，并取得 3 个稳定的换行偏移样本。切歌后丢弃旧请求。程序运行时无需图像捕获。
+- Direct matches check title, artist, available album, duration and native line order. A fallback title search requires at least 8 matched lines, 90% coverage and three consistent transition offsets. Track changes discard stale responses. Image capture is confined to development tools.
+
 ## 打包 / Packaging
 
 ```powershell
 ISCC.exe installer/AppleMusicLyrics.iss
-Get-FileHash outputs/AppleMusicLyrics-Setup-0.2.2-x64.exe -Algorithm SHA256
+Get-FileHash outputs/AppleMusicLyrics-Setup-0.2.3-x64.exe -Algorithm SHA256
 ```
 
 安装包包含浮窗、监听程序和许可证。测试与测量工具仅供开发使用。
@@ -54,6 +63,6 @@ These figures come from an earlier core build on one PC with five songs. A pass 
 | 还原后 / Restored | 45 / 49 | 91.84% | 12 |
 | 总计 / Total | 131 / 144 | 90.97% | 39 |
 
-v0.2.2 未重测此指标。尾段估算不能作为原生高亮参照。目标是每组至少五首歌、50 次有效换行、无缺失参照，分别达到 95%。
+v0.2.3 未重测此指标。最小化状态的参考时间由其他两次可见窗口的回放推算，需单列。目标是每组至少五首歌、50 次有效换行、无缺失参照，分别达到 95%。
 
-This benchmark has not been repeated on v0.2.2. Estimated outro lines cannot serve as native references. The goal is 95% in each window state with at least five songs, 50 scored transitions and no missing references per group.
+This benchmark has not been repeated on v0.2.3. Minimized references are projections from two visible replays and must be reported separately. The goal is 95% in each window state with at least five songs, 50 scored transitions and no missing references per group.

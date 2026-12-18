@@ -3,6 +3,8 @@
 #include "overlay/ToolbarHover.h"
 #include "overlay/Delivery.h"
 #include "lyrics/Guard.h"
+#include "lyrics/Sources.h"
+#include <commdlg.h>
 #include <atomic>
 #include <mutex>
 #include "app/Settings.h"
@@ -44,7 +46,11 @@ class Window {
     int stats[4] = {-1, -1, -1, 0}, drawn{};
     Preferences prefs;
     std::atomic_int lag{}, command{-1};
-    std::atomic_bool useCover{}, translate{true};
+    std::atomic_bool useCover{}, translate{true}, online{};
+    std::atomic<SourceState> source{SourceState::Native};
+    std::filesystem::path pendingFile;
+    std::atomic_bool pendingSource{};
+    uint64_t fileEpoch{};
     HWND editor{};
     ToolbarHover toolbar;
     bool hotkey{}, sizing{};
@@ -359,8 +365,8 @@ class Window {
         winrt::init_apartment();
         Session session;
         Locator locator;
-        TailTimeline tail;
-        int tailAdjust = 0;
+        PlaybackClock clock;
+        Sources sources;
         Delivery delivery;
         SeekGuard scrolling;
         FollowThrough lines;
@@ -372,7 +378,7 @@ class Window {
             PostMessage(hwnd, WM_CLOSE, 0, 0);
             return true;
         };
-        int manualRow = 0, previousRow = 0;
+        int manualRow = -1;
         while (!stopping) {
             try {
                 Media media;
@@ -385,6 +391,22 @@ class Window {
                 while (!stopping) {
                     auto s = session.apply(media.poll());
                     generation = s.epoch;
+                    s.position = clock.update(s);
+                    std::filesystem::path file;
+                    bool reset = false;
+                    if (pendingSource.exchange(false)) {
+                        std::lock_guard guard(lock);
+                        if (fileEpoch == s.epoch) {
+                            file = std::move(pendingFile);
+                            reset = true;
+                        }
+                    }
+                    if (!qa && sources.poll(s, online, file, reset)) {
+                        queue.clear();
+                        delayed = {};
+                        wheel = 0;
+                    }
+                    source = sources.status();
                     int request = command.exchange(-1);
                     if (request >= 0) {
                         bool ok = false;
@@ -414,7 +436,7 @@ class Window {
                     }
                     if (s.clearRows) {
                         wheel = 0;
-                        manualRow = previousRow = 0;
+                        manualRow = -1;
                         locator = {};
                         post({{s.title, L"正在载入歌词…"},
                               s.epoch,
@@ -442,19 +464,12 @@ class Window {
                             continue;
                         }
                     }
-                    auto frame = reader.read(s, permission, hidden);
+                    // Local timestamps work without the Apple Music lyrics panel.
+                    auto frame =
+                        reader.read(s, permission, hidden || sources.status() == SourceState::Local);
                     if (media.pending())
                         continue;
                     auto row = locator.locate(frame, s);
-                    auto estimate = tail.update(frame, s, row);
-                    if (!estimate || s.relocate)
-                        tailAdjust = 0;
-                    if (estimate) {
-                        const int base = int(*estimate);
-                        tailAdjust = std::clamp(tailAdjust + wheel.exchange(0), -base,
-                                                int(frame.rows.size()) - base - 1);
-                        row = size_t(base + tailAdjust);
-                    }
                     if (!delivery.accept(frame.epoch, s.epoch, s.position, frame.scroll, s.tick,
                                          s.relocate))
                         row.reset();
@@ -462,12 +477,14 @@ class Window {
                         row.reset();
                     if (s.relocate) {
                         lastValid = 0;
-                        manualRow = 0;
+                        manualRow = -1;
                     }
                     row = lines.select(row, s.tick, s.relocate || !canBridge(frame));
                     if (row)
                         lastValid = s.tick;
-                    if (!row && canBridge(frame) && lastValid &&
+                    auto timed = sources.update(frame, s, row, translate);
+                    source = sources.status();
+                    if (!timed && !row && canBridge(frame) && lastValid &&
                         transitionWait(int(s.tick - lastValid), true, s.relocate)) {
                         Sleep(26);
                         continue;
@@ -475,27 +492,33 @@ class Window {
                     if (!row)
                         lastValid = 0;
                     if (row) {
-                        previousRow = static_cast<int>(*row);
-                        manualRow = previousRow;
+                        manualRow = static_cast<int>(*row);
                         wheel = 0;
                     }
-                    const bool browsing =
-                        frame.mode == Mode::Text || (!row && !estimate && !frame.manual &&
-                                                     frame.mode == Mode::Timed && frame.scroll >= 99.99);
-                    if (browsing && !frame.rows.empty()) {
+                    const bool unconfirmed = !timed && !row && !frame.manual &&
+                                             frame.mode == Mode::Timed && frame.scroll >= 99.99;
+                    if (!timed && (frame.mode == Mode::Text || unconfirmed) && !frame.rows.empty()) {
                         frame.mode = Mode::Text;
-                        manualRow =
-                            std::clamp(manualRow + wheel.exchange(0), 0, int(frame.rows.size()) - 1);
-                        row = static_cast<size_t>(manualRow);
+                        if (manualRow < 0 && unconfirmed) {
+                            for (size_t i = 0; i < frame.rows.size(); i++) {
+                                if (frame.rows[i].height > 0 && frame.rows[i].y >= 0) {
+                                    manualRow = int(i);
+                                    break;
+                                }
+                            }
+                        }
+                        manualRow = std::clamp(std::max(0, manualRow) + wheel.exchange(0), 0,
+                                               int(frame.rows.size()) - 1);
+                        row = size_t(manualRow);
                     }
-                    View v = compose(frame, row, translate);
-                    const bool projected = estimate.has_value() && row.has_value();
-                    if (projected) {
-                        v.primary = L"≈ " + v.primary;
-                        v.highlight = false;
-                        v.scrollable = true;
+                    View v = timed ? std::move(*timed) : compose(frame, row, translate);
+                    if (timed) {
+                        frame.mode = Mode::Timed;
+                        wheel = 0;
+                    } else if (unconfirmed && row) {
+                        v.primary = L"手动 · " + v.primary;
                     }
-                    if (frame.mode == Mode::Timed && !row) {
+                    if (!timed && frame.mode == Mode::Timed && !row) {
                         if (frame.manual)
                             v.secondary = L"正在浏览歌词";
                         else if (frame.scroll == 0)
@@ -504,12 +527,12 @@ class Window {
                             v.secondary = L"正在定位末段歌词…";
                     }
                     const int wait = lag;
-                    if (wait != oldDelay || (!v.highlight && !projected)) {
+                    if (wait != oldDelay || (!v.highlight && !timed)) {
                         queue.clear();
                         delayed = {};
                         oldDelay = wait;
                     }
-                    if (wait && (v.highlight || projected) && s.playing) {
+                    if (wait && (v.highlight || timed) && s.playing) {
                         if ((queue.empty() ? delayed : queue.back().second) != v)
                             queue.emplace_back(s.tick + wait, v);
                         while (!queue.empty() && queue.front().first <= s.tick) {
@@ -537,6 +560,49 @@ class Window {
         prefs.permission = choice;
         persist();
     }
+    void chooseFile(bool automatic) {
+        const auto epoch = generation.load();
+        wchar_t path[4096]{};
+        if (!automatic) {
+            OPENFILENAMEW dialog{sizeof dialog};
+            dialog.hwndOwner = hwnd;
+            dialog.lpstrTitle = L"为当前歌曲选择时间文件（仅本次播放）";
+            dialog.lpstrFilter = L"同步歌词 (*.lrc, *.ttml)\0*.lrc;*.ttml\0\0";
+            dialog.lpstrFile = path;
+            dialog.nMaxFile = DWORD(std::size(path));
+            dialog.Flags = OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST;
+            if (!GetOpenFileNameW(&dialog))
+                return;
+        }
+        if (epoch != generation) {
+            notify(L"歌曲已更换，请重新选择。");
+            return;
+        }
+        std::lock_guard guard(lock);
+        pendingFile = path;
+        fileEpoch = epoch;
+        pendingSource = true;
+    }
+    const wchar_t *sourceLabel() {
+        switch (source.load()) {
+        case SourceState::Loading:
+            return L"时间轴 · 正在查找…";
+        case SourceState::Online:
+            return L"时间轴 · LRCLIB 已匹配";
+        case SourceState::Local:
+            return L"时间轴 · 使用本地文件";
+        case SourceState::NoMatch:
+            return L"时间轴 · 未找到匹配版本";
+        case SourceState::Failed:
+            return L"时间轴 · 联网失败，使用原生歌词";
+        case SourceState::Invalid:
+            return L"时间轴 · 文件读取失败，请检查格式";
+        case SourceState::Checking:
+            return L"时间轴 · 等待原生歌词核对";
+        default:
+            return L"时间轴 · 原生歌词";
+        }
+    }
     void popup() {
         HMENU menu = CreatePopupMenu();
         AppendMenuW(menu, MF_STRING, 1, hidden ? L"显示桌面歌词" : L"隐藏桌面歌词");
@@ -548,6 +614,12 @@ class Window {
         AppendMenuW(menu, MF_STRING, 6, L"恢复默认位置和尺寸");
         AppendMenuW(menu, MF_STRING | (translate ? MF_CHECKED : 0), 7, L"有官方中文译文时优先显示");
         AppendMenuW(menu, MF_STRING, 8, L"歌词延后…");
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, sourceLabel());
+        AppendMenuW(menu, MF_STRING | (online ? MF_CHECKED : 0), 9, L"允许联网匹配时间轴（LRCLIB）");
+        AppendMenuW(menu, MF_STRING, 10, L"本曲选择 LRC / TTML…");
+        AppendMenuW(menu, MF_STRING, 11, L"恢复自动匹配并重试");
+        AppendMenuW(menu, MF_STRING, 12, L"打开本地歌词目录");
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(menu, MF_STRING, 3, L"退出");
         POINT pt{};
@@ -579,6 +651,32 @@ class Window {
         }
         if (id == 8)
             action(7, 0);
+        if (id == 9 && !demo && !qa) {
+            if (online ||
+                MessageBoxW(hwnd,
+                            L"启用后，程序会向 lrclib.net "
+                            L"发送曲名、艺人、专辑和时长，匹配尾段时间轴。\n\n不发送 Apple "
+                            L"账号或本地歌词。可随时在托盘菜单关闭。",
+                            L"允许联网匹配？", MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) == IDYES) {
+                prefs.online = !prefs.online;
+                online = prefs.online;
+                persist();
+            }
+        }
+        if ((id == 10 || id == 11) && !demo && !qa)
+            chooseFile(id == 11);
+        if (id == 12 && !demo && !qa) {
+            auto dir = lyricsFolder();
+            std::error_code ec;
+            if (!dir.empty())
+                std::filesystem::create_directories(dir, ec);
+            if (dir.empty() || ec ||
+                INT_PTR(ShellExecuteW(hwnd, L"open", dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) <=
+                    32)
+                notify(L"无法打开本地歌词目录。");
+            else
+                notify(L"文件名请用「艺人 - 曲名.lrc」或「艺人 - 曲名.ttml」，放好后选择恢复自动匹配。");
+        }
         if (id == 3)
             PostMessage(hwnd, WM_CLOSE, 0, 0);
     }
@@ -589,6 +687,9 @@ class Window {
         }
         switch (msg) {
         case WM_APP + 13:
+            // Numeric source state for local verification. Never return song metadata or text.
+            if (w == 4)
+                return int(source.load());
             return w < 4 ? stats[w] : -1;
         case WM_APP + 12:
             notify(L"Apple Music 未接受这次操作。");
@@ -759,6 +860,7 @@ class Window {
         lag = prefs.delay;
         useCover = prefs.theme.cover;
         translate = prefs.translate;
+        online = prefs.online;
         auto rect = initial();
         hwnd = CreateWindowEx(layerStyle(true), wc.lpszClassName, L"Apple Music 桌面歌词", WS_POPUP,
                               rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top,

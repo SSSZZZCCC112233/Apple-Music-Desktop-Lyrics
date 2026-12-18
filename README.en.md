@@ -4,7 +4,7 @@
 
 Keep the current and next lines above your other windows, even when Apple Music is minimized. Click through the lyrics while you work. Rest the pointer over them when you need playback controls.
 
-**[Download v0.2.2 for Windows x64](https://github.com/SSSZZZCCC112233/Apple-Music-Desktop-Lyrics/releases/download/v0.2.2/AppleMusicLyrics-Setup-0.2.2-x64.exe)** · [Release notes and checksum](https://github.com/SSSZZZCCC112233/Apple-Music-Desktop-Lyrics/releases/tag/v0.2.2) · [Report an issue](https://github.com/SSSZZZCCC112233/Apple-Music-Desktop-Lyrics/issues)
+**[Download public release v0.2.2 for Windows x64](https://github.com/SSSZZZCCC112233/Apple-Music-Desktop-Lyrics/releases/download/v0.2.2/AppleMusicLyrics-Setup-0.2.2-x64.exe)** · [Release notes and checksum](https://github.com/SSSZZZCCC112233/Apple-Music-Desktop-Lyrics/releases/tag/v0.2.2) · [Report an issue](https://github.com/SSSZZZCCC112233/Apple-Music-Desktop-Lyrics/issues)
 
 ![Two-line desktop lyrics with hover controls](docs/images/overlay.png)
 
@@ -41,8 +41,10 @@ Choose a native, minimal white or neon gradient preset. Adjust typeface, size, w
 ## Sync and limitations
 
 - Sync is line by line. The second line normally shows the next lyric. Word timing and paired translations are unavailable in this release. Songs without timed lyrics may show track information only. The app leaves your library unchanged when it cannot verify favorite status.
-- **≈ marks estimated timing near the end of a song.** Apple Music may stop scrolling before the last line. The overlay uses earlier line intervals, repeated phrases, remaining rows and playback position to keep advancing. Seeking directly into the ending, instrumental breaks or long outros can throw this off. Once the toolbar appears, scroll the mouse wheel to correct the line.
-- In an earlier core build, 131 of 144 verifiable transitions (**90.97%**) displayed the correct line within 0–300 ms of Apple Music’s highlight. The five-song test ran on one machine. Another 39 transitions lacked a reliable reference. This test has not been repeated on v0.2.2. Estimated endings do not count as precise hits. [Method and results](docs/DEVELOPMENT.md)
+- **Outro sync in v0.2.3** follows Apple Music while its panel scrolls, then uses verified line timestamps. Without reliable timing, 手动 indicates manual mode. Rest the pointer to show the toolbar and use the wheel to browse. The previous interval-based prediction is removed.
+- **Local files take priority.** Choose 本曲选择 LRC / TTML… in the tray menu for the current play. For future playback, open the local lyrics folder and add `Artist - Title.lrc` or `Artist - Title.ttml`. Replace invalid filename characters with underscores. Choose 恢复自动匹配并重试 to reload. Use matching UTF-8 files up to 512 KiB. TTML support covers paragraphs with absolute begin and optional end times. Relative timing and word animation are unsupported.
+- **Optional online matching** is off by default. Enable 允许联网匹配时间轴（LRCLIB） in the tray. When no usable local file is found, the app sends title, artist, album if available and duration to [LRCLIB](https://lrclib.net/docs). It may search again by title if the lookup returns no usable match. It never sends your Apple account or lyric text. The app checks the native line sequence and requires playback calibration for fallback results. Check the current match status in the tray menu.
+- In an earlier core build, 131 of 144 verifiable transitions (**90.97%**) displayed the correct line within 0–300 ms of Apple Music’s highlight. The five-song test ran on one machine. Another 39 transitions lacked a reliable reference. This test has not been repeated on v0.2.3. [Method and results](docs/DEVELOPMENT.md)
 
 ## Roadmap
 

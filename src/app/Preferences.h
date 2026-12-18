@@ -27,7 +27,7 @@ struct Preferences {
     Theme theme;
     int hoverMs = ToolbarHover::defaultMs;
     int left = 0, top = 0, width = 890, height = 154, permission = -1, delay = 0;
-    bool placed = false, locked = false, translate = true;
+    bool placed = false, locked = false, translate = true, online = false;
 };
 inline Theme preset(int index) {
     Theme t;

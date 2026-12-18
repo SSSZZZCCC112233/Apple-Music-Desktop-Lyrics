@@ -54,11 +54,15 @@ MediaEvent Media::poll() {
         last.app = player.SourceAppUserModelId().c_str();
         last.title = props.Title().c_str();
         last.artist = props.Artist().c_str();
+        last.album = props.AlbumTitle().c_str();
     }
     auto tl = player.GetTimelineProperties();
     last.duration = tl.EndTime().count() / 10000;
     last.position = tl.Position().count() / 10000;
-    last.tick = now;
+    last.tick = GetTickCount64();
+    auto utc = winrt::clock::now().time_since_epoch().count();
+    auto updated = tl.LastUpdatedTime().time_since_epoch().count();
+    last.age = (utc - updated) / 10000;
     last.playing = player.GetPlaybackInfo().PlaybackStatus() ==
                    GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
     return last;
