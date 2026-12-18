@@ -1,0 +1,18 @@
+/work/
+/outputs/
+/.superpowers/
+/.vs/
+*.user
+*.pfx
+*.key
+*.pem
+.env*
+*.local.json
+/build/
+/out/
+/cmake-build-*/
+__pycache__/
+*.pyc
+# Local design notes and historical test plans
+/AppleMusic-*.md
+/docs/superpowers/
