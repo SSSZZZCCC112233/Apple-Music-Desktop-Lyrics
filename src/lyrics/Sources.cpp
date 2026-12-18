@@ -1,4 +1,5 @@
 #include "Sources.h"
+#include "AppleTiming.h"
 #include "app/Consent.h"
 #include <fstream>
 #include <thread>
@@ -132,7 +133,7 @@ struct Sources::Job {
     std::atomic_bool cancelled{}, done{};
     SourceState result = SourceState::Failed;
     Cues cues;
-    bool transient{}, fallback{};
+    bool transient{}, fallback{}, cache{};
     void run(const Snapshot &s) {
         if (cancelled)
             return;
@@ -205,7 +206,7 @@ Sources::~Sources() {
         job->cancelled = true;
 }
 SourceState Sources::status() const {
-    if (state == SourceState::Online) {
+    if (state == SourceState::Online || state == SourceState::Apple) {
         if (track.mismatch())
             return SourceState::NoMatch;
         if (!track.ready())
@@ -213,9 +214,41 @@ SourceState Sources::status() const {
     }
     return state;
 }
-bool Sources::poll(const Snapshot &s, bool allow, const fs::path &file, bool reset) {
+std::optional<View> Sources::update(const Frame &f, const Snapshot &s, std::optional<size_t> row,
+                                    bool translate) {
+    if (apple && !started && !selected && !job && attempts < 2 && s.epoch == epoch && s.active &&
+        s.playing && s.tick >= due && s.tick < until && f.epoch == epoch && f.mode == Mode::Timed &&
+        !f.manual && f.rows.size() >= 3) {
+        try {
+            job = std::make_shared<Job>();
+            job->cache = true;
+            ++attempts;
+            state = SourceState::Loading;
+            std::thread([item = job, frame = f, duration = s.duration, folder = cacheFolder] {
+                try {
+                    winrt::init_apartment();
+                    try {
+                        item->cues = matchAppleTiming(folder.empty() ? appleLyricFolder() : folder,
+                                                      frame, duration, item->cancelled);
+                    } catch (...) {
+                    }
+                    winrt::uninit_apartment();
+                } catch (...) {
+                }
+                item->done = true;
+            }).detach();
+        } catch (...) {
+            job.reset();
+            attempts = 2;
+            state = SourceState::Native;
+        }
+    }
+    return track.update(f, s, row, translate);
+}
+bool Sources::poll(const Snapshot &s, bool allow, const fs::path &file, bool reset, bool useApple) {
     bool changed = false;
-    if (epoch != s.epoch || reset || !file.empty() || enabled != allow) {
+    if (epoch != s.epoch || reset || !file.empty() || enabled != allow || apple != useApple) {
+        apple = useApple;
         enabled = allow;
         if (job)
             job->cancelled = true;
@@ -227,6 +260,8 @@ bool Sources::poll(const Snapshot &s, bool allow, const fs::path &file, bool res
             track = {};
             state = SourceState::Native;
             due = s.tick + 650;
+            until = due + 3600;
+            attempts = 0;
             if (s.active) {
                 auto path = file.empty() ? findFile(s) : file;
                 if (!path.empty()) {
@@ -243,7 +278,28 @@ bool Sources::poll(const Snapshot &s, bool allow, const fs::path &file, bool res
             }
         }
     }
-    if (!enabled || !s.active || selected)
+    if (!s.active || selected)
+        return changed;
+    if (job && job->cache) {
+        if (!job->done)
+            return changed;
+        auto result = std::move(job);
+        if (!result->cues.empty()) {
+            track.set(epoch, std::move(result->cues), false);
+            state = SourceState::Apple;
+            started = true;
+            return true;
+        }
+        state = SourceState::Native;
+        if (attempts < 2)
+            due = s.tick + 1350;
+    }
+    // A session may be paused for minutes before its first playable lyric frame.
+    if (apple && !started && attempts < 2 && !s.playing)
+        until = s.tick + 4250;
+    if (apple && !started && attempts < 2 && s.tick < until)
+        return changed;
+    if (!enabled)
         return changed;
     if (job && job->done) {
         state = job->result;

@@ -139,6 +139,7 @@ bool savePrefs(const Preferences &p, Path path) {
         put(o, L"locked", p.locked);
         put(o, L"translate", p.translate);
         put(o, L"onlineLRCLIB", p.online);
+        put(o, L"appleTiming", p.appleTiming);
         return writeJson(pathOf(path), o.Stringify().c_str());
     } catch (...) {
         return false;
@@ -163,6 +164,7 @@ Preferences loadPrefs(Path path) {
         p.locked = get(o, L"locked", 0, 1) != 0;
         p.translate = get(o, L"translate", 0, 1) != 0;
         p.online = o.GetNamedNumber(L"onlineLRCLIB", 0) == 1;
+        p.appleTiming = o.GetNamedNumber(L"appleTiming", 0) == 1;
         decode(o.GetNamedObject(L"theme").Stringify().c_str(), p.theme);
         return p;
     } catch (...) {

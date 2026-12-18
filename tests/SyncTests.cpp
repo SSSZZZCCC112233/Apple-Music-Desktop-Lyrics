@@ -1,4 +1,5 @@
 #include "lyrics/Sync.h"
+#include "lyrics/AppleTiming.h"
 #include "lyrics/Sources.h"
 #include "app/Preferences.h"
 #include <iostream>
@@ -161,7 +162,87 @@ int main(int argc, char **argv) {
         CHECK(clock.update(s) >= 1650 && clock.update(s) <= 1800);
         return 0;
     }
+    if (test == "AppleTiming") {
+        namespace fs = std::filesystem;
+        auto dir = fs::absolute(L"timing-fixture-" + std::to_wstring(GetCurrentProcessId()));
+        CHECK(fs::create_directory(dir));
+        auto p = dir / L"syllable-lyrics[2].json", q = dir / L"ttmlLyrics[1].json";
+        Frame f;
+        f.epoch = s.epoch;
+        f.mode = Mode::Timed;
+        f.scroll = 100;
+        f.rows = {{L"A"}, {L"B"}, {L""}, {L"Again"}, {L"Again"}, {L"Last"}};
+        std::atomic_bool stop{};
+        std::string xml =
+            R"(<tt><head><p begin='1.00'>ignore</p></head><body dur='3:53.700'><div><p begin='1.001'>A</p><p begin='2.001'>B</p><p begin='193.2'>Again</p><p begin='200.123'>Again</p><p begin='3:26.123'><span>Last</span></p></div></body></tt>)";
+        auto write = [&](fs::path path, std::string key, std::string text) {
+            std::ofstream(path) << "{\"data\":[{\"attributes\":{\"" << key << "\":\"" << text
+                                << "\"}}]}";
+        };
+        auto match = [&] { return matchAppleTiming(dir, f, s.duration, stop); };
+        write(p, "ttmlLocalizations", xml);
+        auto data = match();
+        CHECK(data.size() == 5 && data[3].start == 200123);
+        TailTimeline timeline;
+        timeline.set(s.epoch, std::move(data), false);
+        s.position = 206122;
+        CHECK(timeline.update(f, s, {}).value().index == 4);
+        ++s.position;
+        CHECK(timeline.update(f, s, {}).value().index == 5);
+        Sources pipeline(dir);
+        s.playing = false;
+        CHECK(pipeline.poll(s, false, {}, false, true));
+        s.tick += 10000;
+        pipeline.poll(s, false, {}, false, true);
+        s.playing = true;
+        s.tick += 1000;
+        pipeline.poll(s, false, {}, false, true);
+        pipeline.update(f, s, {}, false);
+        CHECK(pipeline.status() == SourceState::Loading);
+        for (int n = 0; n < 200 && pipeline.status() == SourceState::Loading; ++n) {
+            Sleep(10);
+            s.tick += 10;
+            pipeline.poll(s, false, {}, false, true);
+        }
+        auto line = pipeline.update(f, s, {}, false);
+        CHECK(line && line->index == 5 && pipeline.status() == SourceState::Apple);
+        CHECK(pipeline.poll(s, false, {}, false, false));
+        CHECK(!pipeline.update(f, s, {}, false));
+        stop = true;
+        CHECK(match().empty());
+        stop = false;
+        s.duration = 222000;
+        CHECK(match().empty());
+        s.duration = 233000;
+        std::swap(f.rows[0], f.rows[1]);
+        CHECK(match().empty());
+        std::swap(f.rows[0], f.rows[1]);
+        write(q, "ttml", xml);
+        CHECK(match().size() == 5);
+        xml.replace(xml.find("200.123"), 7, "201.123");
+        write(q, "ttml", xml);
+        CHECK(match().empty());
+        fs::remove(p);
+        CHECK(match().size() == 5);
+        fs::remove(q);
+        auto skip = dir / L"other.json";
+        write(skip, "ttml", xml);
+        CHECK(match().empty());
+        fs::remove(skip);
+        Preferences prefs;
+        CHECK(!prefs.appleTiming);
+        prefs.appleTiming = true;
+        auto json = dir / L"prefs.json";
+        CHECK(savePrefs(prefs, json));
+        CHECK(loadPrefs(json).appleTiming);
+        fs::remove(json);
+        fs::remove(dir);
+        return 0;
+    }
     if (test == "TimeFiles") {
+        auto apple = parseTtml(
+            LR"(<tt><body dur="3:48.773"><div><p begin="42.319" end="47.950"><span>Native</span> time</p></div></body></tt>)");
+        CHECK(apple.size() == 1 && apple.front().start == 42319 && apple.front().end == 47950);
         auto a = parseLrc(L"\ufeff[ar:artist]\n[00:03.21][00:05.500]甲\r\n[00:01.0]首\n[00:03.21]乙\n["
                           L"00:04.55]\n[offset:+100]\n[00:61]bad");
         CHECK(a.size() == 4 && a[0].start == 900 && a[1].start == 3110 && a[1].text == L"甲 / 乙");

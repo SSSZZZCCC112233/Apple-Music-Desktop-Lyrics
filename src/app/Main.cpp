@@ -46,7 +46,7 @@ class Window {
     int stats[4] = {-1, -1, -1, 0}, drawn{};
     Preferences prefs;
     std::atomic_int lag{}, command{-1};
-    std::atomic_bool useCover{}, translate{true}, online{};
+    std::atomic_bool useCover{}, translate{true}, online{}, appleTiming{};
     std::atomic<SourceState> source{SourceState::Native};
     std::filesystem::path pendingFile;
     std::atomic_bool pendingSource{};
@@ -401,7 +401,7 @@ class Window {
                             reset = true;
                         }
                     }
-                    if (!qa && sources.poll(s, online, file, reset)) {
+                    if (!qa && sources.poll(s, online, file, reset, appleTiming)) {
                         queue.clear();
                         delayed = {};
                         wheel = 0;
@@ -587,6 +587,8 @@ class Window {
         switch (source.load()) {
         case SourceState::Loading:
             return L"时间轴 · 正在查找…";
+        case SourceState::Apple:
+            return L"时间轴 · Apple Music 本机已匹配";
         case SourceState::Online:
             return L"时间轴 · LRCLIB 已匹配";
         case SourceState::Local:
@@ -616,6 +618,8 @@ class Window {
         AppendMenuW(menu, MF_STRING, 8, L"歌词延后…");
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, sourceLabel());
+        AppendMenuW(menu, MF_STRING | (appleTiming ? MF_CHECKED : 0), 13,
+                    L"优先使用 Apple Music 本机时间轴");
         AppendMenuW(menu, MF_STRING | (online ? MF_CHECKED : 0), 9, L"允许联网匹配时间轴（LRCLIB）");
         AppendMenuW(menu, MF_STRING, 10, L"本曲选择 LRC / TTML…");
         AppendMenuW(menu, MF_STRING, 11, L"恢复自动匹配并重试");
@@ -651,6 +655,19 @@ class Window {
         }
         if (id == 8)
             action(7, 0);
+        if (id == 13 && !demo && !qa) {
+            if (appleTiming ||
+                MessageBoxW(hwnd,
+                            L"只读检查 Apple Music "
+                            L"本机缓存中的歌词时间文件，按时长和原生歌词顺序核对。不会另存或上传歌词。\n"
+                            L"\n本机未匹配时，是否联网由 LRCLIB 开关单独控制。",
+                            L"允许读取本机歌词时间？",
+                            MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES) {
+                prefs.appleTiming = !prefs.appleTiming;
+                appleTiming = prefs.appleTiming;
+                persist();
+            }
+        }
         if (id == 9 && !demo && !qa) {
             if (online ||
                 MessageBoxW(hwnd,
@@ -861,6 +878,7 @@ class Window {
         useCover = prefs.theme.cover;
         translate = prefs.translate;
         online = prefs.online;
+        appleTiming = prefs.appleTiming;
         auto rect = initial();
         hwnd = CreateWindowEx(layerStyle(true), wc.lpszClassName, L"Apple Music 桌面歌词", WS_POPUP,
                               rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top,

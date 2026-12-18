@@ -78,8 +78,8 @@ static int number(Str s) {
 static int64_t timestamp(Str s, bool xml = false) {
     if (s.size() > 23)
         return -1;
-    bool seconds = xml && s.ends_with(L"s");
-    if (seconds) {
+    bool seconds = xml && (s.ends_with(L"s") || s.find(L':') == Str::npos);
+    if (seconds && s.ends_with(L"s")) {
         s.remove_suffix(1);
         if (s.ends_with(L"m"))
             return number(s.substr(0, s.size() - 1));
@@ -185,7 +185,9 @@ Cues parseLrc(const std::wstring &text) {
     }
     return finish(std::move(cues), offset);
 }
-Cues parseTtml(const std::wstring &xml) {
+Cues parseTtml(const std::wstring &xml, int64_t *duration) {
+    if (duration)
+        *duration = -1;
     if (xml.empty() || xml.size() > 524288)
         return {};
     try {
@@ -218,11 +220,19 @@ Cues parseTtml(const std::wstring &xml) {
         HRESULT hr;
         Cues out;
         Cue current;
-        bool inLine = false;
+        bool inLine = false, body = false;
         while ((hr = reader->Read(&node)) == S_OK) {
             if (node == XmlNodeType_Element || node == XmlNodeType_EndElement) {
                 const wchar_t *name{};
                 winrt::check_hresult(reader->GetLocalName(&name, nullptr));
+                if (Str(name) == L"body") {
+                    body = node == XmlNodeType_Element;
+                    if (duration && body)
+                        *duration = attr(L"dur");
+                    continue;
+                }
+                if (duration && !body)
+                    continue;
                 if (Str(name) == L"p") {
                     if (node == XmlNodeType_Element) {
                         if (inLine)

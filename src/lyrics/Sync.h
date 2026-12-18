@@ -13,7 +13,7 @@ struct Cue {
 };
 using Cues = std::vector<Cue>;
 Cues parseLrc(const std::wstring &);
-Cues parseTtml(const std::wstring &);
+Cues parseTtml(const std::wstring &, int64_t *duration = nullptr);
 std::wstring normal(std::wstring_view);
 class TailTimeline {
     uint64_t epoch{}, checkedAt{};
