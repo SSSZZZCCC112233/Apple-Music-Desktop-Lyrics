@@ -16,7 +16,7 @@ ctest --test-dir work/full -C Release --output-on-failure
 | 路径 / Path | 用途 / Purpose |
 | --- | --- |
 | `src/playback` | 媒体会话和播放进度 / Media session and playback position |
-| `src/lyrics` | 读取面板、定位歌词、估算尾段 / Panel reader, line selection and outro estimates |
+| `src/lyrics` | 读取面板、定位歌词、全曲时间轴 / Panel reader, line selection and full-track timing |
 | `src/overlay` | 绘制和鼠标穿透 / Rendering and pointer input |
 | `src/app` | 浮窗、设置和登录监听 / Overlay, settings and sign-in watcher |
 
@@ -44,7 +44,7 @@ The synchronization tests run offline. The optional `work/full/Release/SyncTests
 
 ```powershell
 ISCC.exe installer/AppleMusicLyrics.iss
-Get-FileHash outputs/AppleMusicLyrics-Setup-0.2.4-x64.exe -Algorithm SHA256
+Get-FileHash outputs/AppleMusicLyrics-Setup-0.3.1-x64.exe -Algorithm SHA256
 ```
 
 安装包包含浮窗、监听程序和许可证。测试与测量工具仅供开发使用。
@@ -63,6 +63,6 @@ These figures come from an earlier core build on one PC with five songs. A pass 
 | 还原后 / Restored | 45 / 49 | 91.84% | 12 |
 | 总计 / Total | 131 / 144 | 90.97% | 39 |
 
-v0.2.4 未重测此指标。最小化状态的参考时间由其他两次可见窗口的回放推算，需单列。目标是每组至少五首歌、50 次有效换行、无缺失参照，分别达到 95%。
+v0.3.1 未重测此指标。最小化状态的参考时间由其他两次可见窗口的回放推算，需单列。目标是每组至少五首歌、50 次有效换行、无缺失参照，分别达到 95%。
 
-This benchmark has not been repeated on v0.2.4. Minimized references are projections from two visible replays and must be reported separately. The goal is 95% in each window state with at least five songs, 50 scored transitions and no missing references per group.
+This benchmark has not been repeated on v0.3.1. Minimized references are projections from two visible replays and must be reported separately. The goal is 95% in each window state with at least five songs, 50 scored transitions and no missing references per group.

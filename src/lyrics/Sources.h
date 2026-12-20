@@ -8,10 +8,15 @@ std::wstring queryFor(const Snapshot &);
 std::filesystem::path lyricsFolder();
 Cues readFile(const std::filesystem::path &);
 enum class SourceState { Native, Loading, Online, Local, NoMatch, Failed, Invalid, Checking, Apple };
+struct AppleSearch;
 class Sources {
     struct Job;
-    std::shared_ptr<Job> job;
-    uint64_t epoch{}, due{};
+    std::shared_ptr<Job> job, cacheJob;
+    std::shared_ptr<const Frame> panel;
+    std::shared_ptr<AppleSearch> search;
+    uint64_t nextPanelCheck{};
+    bool refreshed{};
+    uint64_t epoch{}, due{}, onlineAt{};
     bool enabled{}, started{}, selected{};
     std::filesystem::path cacheFolder;
     bool apple{};
@@ -26,6 +31,7 @@ class Sources {
     bool poll(const Snapshot &, bool allow, const std::filesystem::path &file, bool reset,
               bool useApple = false);
     SourceState status() const;
+    bool independent() const { return track.independent(); }
     std::optional<View> update(const Frame &f, const Snapshot &s, std::optional<size_t> row,
                                bool translate);
 };

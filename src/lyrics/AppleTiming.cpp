@@ -29,7 +29,54 @@ bool lyricName(const fs::path &file) {
     }
     return name == L"syllable-lyrics" || name == L"ttmlLyrics";
 }
-Cues candidate(const fs::path &path, int64_t duration, size_t &remaining) {
+struct Line {
+    std::wstring key;
+    int row;
+    bool aside;
+};
+bool aside(std::wstring_view text) {
+    return (text.starts_with(L"(") && text.ends_with(L")")) ||
+           (text.starts_with(L"（") && text.ends_with(L"）"));
+}
+// Require the whole ordered text. With a close duration, tolerate one
+// parenthesized backing line in the middle, never in the first two or last three.
+bool agrees(const std::vector<Line> &expected, Cues &cues, int64_t delta) {
+    std::vector<Line> timed;
+    for (int i = 0; i < int(cues.size()); ++i) {
+        if (lyricBreak(cues[i].text))
+            continue;
+        auto key = normal(cues[i].text);
+        if (!key.empty())
+            timed.push_back({std::move(key), i, aside(cues[i].text)});
+    }
+    const size_t shorter = std::min(timed.size(), expected.size());
+    const bool extra = timed.size() != expected.size();
+    if (extra && (delta > 1500 || shorter < 9 || std::max(timed.size(), expected.size()) != shorter + 1))
+        return false;
+    size_t i = 0, j = 0;
+    int omit = -1;
+    while (i < expected.size() && j < timed.size()) {
+        if (expected[i].key != timed[j].key) {
+            if (!extra || i != j || i < 2 || i + 3 > shorter)
+                return false;
+            if (expected.size() > timed.size() && expected[i].aside)
+                ++i;
+            else if (timed.size() > expected.size() && timed[j].aside)
+                omit = timed[j++].row;
+            else
+                return false;
+            continue;
+        }
+        cues[timed[j++].row].row = expected[i++].row;
+    }
+    if (i != expected.size() || j != timed.size())
+        return false;
+    if (omit >= 0)
+        cues.erase(cues.begin() + omit);
+    return true;
+}
+Cues candidate(const fs::path &path, int64_t duration, size_t &remaining,
+               const std::vector<Line> &expected, bool strongText) {
     try {
         auto bytes = fs::file_size(path);
         if (!bytes || bytes > 1024 * 1024 || bytes > remaining)
@@ -43,61 +90,58 @@ Cues candidate(const fs::path &path, int64_t duration, size_t &remaining) {
                               .GetNamedArray(L"data")
                               .GetObjectAt(0)
                               .GetNamedObject(L"attributes");
-        auto xml = attributes.GetNamedString(L"ttmlLocalizations", L"");
-        if (xml.empty())
-            xml = attributes.GetNamedString(L"ttml", L"");
-        if (xml.empty())
-            return {};
-        int64_t declared = -1;
-        auto cues = parseTtml(std::wstring(xml), &declared);
-        if (cues.empty() || declared <= 0 || std::abs(declared - duration) > 1500 ||
-            cues.back().start > declared)
-            return {};
-        return cues;
+        for (auto field : {L"ttmlLocalizations", L"ttml"}) {
+            auto xml = std::wstring(attributes.GetNamedString(field, L""));
+            if (xml.empty())
+                continue;
+            for (bool leadOnly : {false, true}) {
+                if (leadOnly && xml.find(L"x-") == xml.npos)
+                    break;
+                int64_t declared = -1;
+                auto cues = parseTtml(xml, &declared, leadOnly);
+                auto delta = std::abs(declared - duration);
+                if (declared <= 0 || delta > (strongText ? 3000 : 1500))
+                    break;
+                if (!cues.empty() && cues.back().start <= std::min(declared, duration) &&
+                    agrees(expected, cues, delta))
+                    return cues;
+            }
+        }
     } catch (...) {
-        return {};
     }
-}
-// Compare ordered lines, including repeated choruses. Never pick by file age alone.
-bool agrees(const std::vector<std::wstring> &expected, const Cues &cues) {
-    size_t next = 0;
-    for (auto &cue : cues) {
-        auto word = normal(cue.text);
-        if (word.empty())
-            continue;
-        if (next >= expected.size() || word != expected[next++])
-            return false;
-    }
-    return next == expected.size();
+    return {};
 }
 bool sameTime(const Cues &a, const Cues &b) {
     return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](auto &x, auto &y) {
-               return x.start == y.start && x.end == y.end;
+               return x.start == y.start && x.end == y.end && x.row == y.row;
            });
 }
 } // namespace
 Cues matchAppleTiming(const fs::path &folder, const Frame &f, int64_t duration,
-                      const std::atomic_bool &cancel) {
+                      const std::atomic_bool &cancel, AppleSearch *search) {
     if (folder.empty() || cancel || duration <= 0 || f.rows.size() < 3 || f.rows.size() > 4096)
         return {};
     auto attrs = GetFileAttributesW(folder.c_str());
     if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_REPARSE_POINT))
         return {};
-    std::vector<std::wstring> expected;
-    for (auto &row : f.rows) {
-        auto key = normal(row.text);
+    std::vector<Line> expected;
+    for (int i = 0; i < int(f.rows.size()); ++i) {
+        if (lyricBreak(f.rows[i].text))
+            continue;
+        auto key = normal(f.rows[i].text);
         if (!key.empty())
-            expected.push_back(std::move(key));
+            expected.push_back({std::move(key), i, aside(f.rows[i].text)});
     }
     std::vector<std::wstring_view> distinct;
-    for (auto &text : expected) {
-        if (std::find(distinct.begin(), distinct.end(), text) == distinct.end())
-            distinct.push_back(text);
-        if (distinct.size() >= 3)
+    for (auto &line : expected) {
+        if (std::find(distinct.begin(), distinct.end(), line.key) == distinct.end())
+            distinct.push_back(line.key);
+        if (distinct.size() >= 4)
             break;
     }
     if (distinct.size() < 3)
         return {};
+    const bool strongText = expected.size() >= 8 && distinct.size() >= 4;
     std::vector<std::pair<fs::file_time_type, fs::path>> files;
     std::error_code ec;
     auto endAt = GetTickCount64() + 1200;
@@ -124,15 +168,33 @@ Cues matchAppleTiming(const fs::path &folder, const Frame &f, int64_t duration,
     std::sort(files.rbegin(), files.rend());
     size_t budget = 8 * 1024 * 1024;
     Cues best;
-    for (size_t i = 0; i < files.size() && i < 32 && budget; i++) {
+    unsigned checked = 0;
+    for (size_t i = 0; i < files.size() && checked < 32 && budget; i++) {
         if (cancel || GetTickCount64() > endAt)
             return {};
-        auto lines = candidate(files[i].second, duration, budget);
-        if (lines.empty() || !agrees(expected, lines))
+        // Always retry the most recent two files in case a write was incomplete.
+        // Spend the rest of the same budget on new or changed candidates.
+        if (search && i >= 2 && search->misses.contains(files[i]))
             continue;
+        ++checked;
+        auto previous = budget;
+        auto lines = candidate(files[i].second, duration, budget, expected, strongText);
+        if (lines.empty()) {
+            if (search && previous != budget && search->misses.size() < 192)
+                search->misses.insert(files[i]);
+            continue;
+        }
         if (!best.empty() && !sameTime(best, lines))
             return {};
         best = std::move(lines);
+    }
+    // Carry the matched row data across the async boundary. The panel can
+    // disappear before the playback thread receives this result.
+    for (auto &cue : best) {
+        if (cue.row >= 0) {
+            cue.text = f.rows[cue.row].text;
+            cue.translation = f.rows[cue.row].translation;
+        }
     }
     return best;
 }

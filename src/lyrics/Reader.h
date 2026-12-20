@@ -32,6 +32,6 @@ class Reader {
     Reader();
     ~Reader();
     bool scrubber(int64_t duration, int permille = -1);
-    Frame read(const Snapshot &, int permission = -1, bool hidden = false);
+    Frame read(const Snapshot &, int permission = -1, bool hidden = false, bool independent = false);
 };
 } // namespace lyrics

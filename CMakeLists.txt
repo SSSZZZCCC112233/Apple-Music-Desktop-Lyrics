@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(AppleMusicLyrics VERSION 0.2.4 LANGUAGES CXX)
+project(AppleMusicLyrics VERSION 0.3.1 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 add_compile_definitions(UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
@@ -57,6 +57,9 @@ target_sources(LyricsCore PRIVATE src/lyrics/Sync.cpp src/lyrics/Sources.cpp src
 target_link_libraries(LyricsCore PUBLIC winhttp xmllite shlwapi)
 add_executable(SyncTests tests/SyncTests.cpp)
 target_link_libraries(SyncTests PRIVATE LyricsCore)
-foreach(case PlaybackClock TimeFiles SongTail SourceValidation SourceSwitch Alignment OutroReplay AppleTiming)
+foreach(case PlaybackClock TimeFiles SongTail SourceValidation SourceSwitch Alignment OutroReplay AppleTiming FullTimeline PhraseGaps
+             NativeIndependent LateCache DelayedPanel
+             NativeVersions NativeRoles NativeAlternate NativeOffset CoarseClock RetainCalibration PanelRefresh CacheDepth
+             VeryLateCache)
  add_test(NAME ${case} COMMAND SyncTests ${case})
 endforeach()

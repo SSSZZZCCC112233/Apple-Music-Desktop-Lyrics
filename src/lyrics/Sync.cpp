@@ -28,7 +28,13 @@ int64_t PlaybackClock::update(const Snapshot &s) {
             // Whole-second readings are not fresh timestamps on every poll.
             // Keep the monotonic phase through small fluctuations, reset on discontinuities.
             const auto reported = sample + age;
-            if (std::abs(reported - value) > 350 || sample % 1000 != 0) {
+            if (sample % 1000 == 0 && raw % 1000 == 0 &&
+                value >= reported && value < reported + 1000) {
+                // A whole-second update can refer to any instant in this second.
+                // Keep the phase through a late publication instead of pausing
+                // interpolation for the apparent fractional-second difference.
+                hold = 0;
+            } else if (std::abs(reported - value) > 350 || sample % 1000 != 0) {
                 // A delayed publish can lag a rendered line. Let the raw clock catch up.
                 hold = std::max<int64_t>(0, before - reported);
                 value = std::max(before, reported);
@@ -53,6 +59,9 @@ static Str trim(Str s) {
     while (!s.empty() && iswspace(s.back()))
         s.remove_suffix(1);
     return s;
+}
+bool lyricBreak(Str s) {
+    return s.find_first_not_of(L" \t\r\n　.…。·•⋯♪♫♬♩🎵🎶") == Str::npos;
 }
 std::wstring normal(Str s) {
     std::wstring out;
@@ -185,7 +194,7 @@ Cues parseLrc(const std::wstring &text) {
     }
     return finish(std::move(cues), offset);
 }
-Cues parseTtml(const std::wstring &xml, int64_t *duration) {
+Cues parseTtml(const std::wstring &xml, int64_t *duration, bool leadOnly) {
     if (duration)
         *duration = -1;
     if (xml.empty() || xml.size() > 524288)
@@ -216,15 +225,61 @@ Cues parseTtml(const std::wstring &xml, int64_t *duration) {
             reader->MoveToElement();
             return t;
         };
+        auto auxiliary = [&]() {
+            if (reader->MoveToAttributeByName(L"role", L"http://www.w3.org/ns/ttml#metadata") != S_OK &&
+                reader->MoveToAttributeByName(L"role", nullptr) != S_OK)
+                return false;
+            auto roles = trim(value());
+            bool omit = false;
+            while (!roles.empty()) {
+                auto sep = roles.find_first_of(L" \r\n\t");
+                auto role = roles.substr(0, sep);
+                if (role == L"x-bg" || role == L"x-translation" || role == L"x-roman" ||
+                    role == L"x-romanization") {
+                    omit = true;
+                    break;
+                }
+                if (sep == Str::npos)
+                    break;
+                roles = trim(roles.substr(sep + 1));
+            }
+            reader->MoveToElement();
+            return omit;
+        };
         XmlNodeType node{};
         HRESULT hr;
         Cues out;
         Cue current;
-        bool inLine = false, body = false;
+        bool inLine = false, body = false, metadata = false;
+        int skip = 0;
+        int64_t correction = 0;
         while ((hr = reader->Read(&node)) == S_OK) {
+            if (skip) {
+                if (node == XmlNodeType_Element && !reader->IsEmptyElement())
+                    ++skip;
+                else if (node == XmlNodeType_EndElement)
+                    --skip;
+                continue;
+            }
             if (node == XmlNodeType_Element || node == XmlNodeType_EndElement) {
                 const wchar_t *name{};
                 winrt::check_hresult(reader->GetLocalName(&name, nullptr));
+                if (!body && Str(name) == L"iTunesMetadata") {
+                    metadata = node == XmlNodeType_Element && !reader->IsEmptyElement();
+                    continue;
+                }
+                if (metadata && node == XmlNodeType_Element && Str(name) == L"audio" &&
+                    reader->MoveToAttributeByName(L"lyricOffset", nullptr) == S_OK) {
+                    auto offset = trim(value());
+                    const bool negative = offset.starts_with(L"-");
+                    if (negative || offset.starts_with(L"+"))
+                        offset.remove_prefix(1);
+                    auto ms = timestamp(offset, true);
+                    if (ms >= 0 && ms <= 10000)
+                        correction = negative ? -ms : ms;
+                    reader->MoveToElement();
+                    continue;
+                }
                 if (Str(name) == L"body") {
                     body = node == XmlNodeType_Element;
                     if (duration && body)
@@ -233,7 +288,15 @@ Cues parseTtml(const std::wstring &xml, int64_t *duration) {
                 }
                 if (duration && !body)
                     continue;
-                if (Str(name) == L"p") {
+                const bool paragraph = Str(name) == L"p";
+                const bool lineBreak = Str(name) == L"br";
+                if (leadOnly && node == XmlNodeType_Element &&
+                    (paragraph || Str(name) == L"span") && auxiliary()) {
+                    if (!reader->IsEmptyElement())
+                        skip = 1;
+                    continue;
+                }
+                if (paragraph) {
                     if (node == XmlNodeType_Element) {
                         if (inLine)
                             return {};
@@ -247,7 +310,7 @@ Cues parseTtml(const std::wstring &xml, int64_t *duration) {
                         if (out.size() > 4096)
                             return {};
                     }
-                } else if (inLine && node == XmlNodeType_Element && Str(name) == L"br")
+                } else if (inLine && node == XmlNodeType_Element && lineBreak)
                     current.text += L" ";
             } else if (inLine && (node == XmlNodeType_Text || node == XmlNodeType_CDATA ||
                                   node == XmlNodeType_Whitespace)) {
@@ -256,20 +319,36 @@ Cues parseTtml(const std::wstring &xml, int64_t *duration) {
                     return {};
             }
         }
-        if (hr != S_FALSE || inLine)
+        if (hr != S_FALSE || inLine || skip)
             return {};
+        // lyricOffset is a signed shift of every cue, not of the media clock.
+        if (correction) {
+            for (auto &cue : out) {
+                cue.start = std::max<int64_t>(0, cue.start + correction);
+                if (cue.end >= 0)
+                    cue.end = std::max<int64_t>(0, cue.end + correction);
+            }
+        }
         return finish(std::move(out));
     } catch (...) {
         return {};
     }
 }
 
-void TailTimeline::set(uint64_t id, Cues lines, bool localFile, bool requireAnchors) {
+void TailTimeline::set(uint64_t id, Cues lines, bool verified, bool requireAnchors) {
 
     *this = {};
     epoch = id;
-    cues = std::move(lines);
-    local = localFile;
+    // An empty LRC marker ends the preceding phrase. Keep the actual text so
+    // an outro, including one with several empty markers, can still show it.
+    cues.reserve(lines.size());
+    for (auto &line : lines) {
+        if (!lyricBreak(line.text))
+            cues.push_back(std::move(line));
+        else if (!cues.empty() && (cues.back().end < 0 || line.start < cues.back().end))
+            cues.back().end = line.start;
+    }
+    local = verified;
     strict = requireAnchors;
 }
 void TailTimeline::bind(const Frame &f) {
@@ -279,7 +358,7 @@ void TailTimeline::bind(const Frame &f) {
     offset = 0;
     rejected = false;
     toTime.assign(f.rows.size(), -1);
-    toNative.assign(cues.size(), -1);
+    std::vector<int> toNative(cues.size(), -1);
     // Work back from the last line. Preserve the order of repeated choruses,
     // tolerate isolated omissions earlier, and never invent a missing mapping.
     struct LineKey {
@@ -288,6 +367,8 @@ void TailTimeline::bind(const Frame &f) {
     };
     std::vector<LineKey> native, times;
     for (int i = 0; i < int(f.rows.size()); ++i) {
+        if (lyricBreak(f.rows[i].text))
+            continue;
         auto key = normal(f.rows[i].text);
         if (!key.empty())
             native.push_back({i, std::move(key)});
@@ -326,6 +407,17 @@ void TailTimeline::bind(const Frame &f) {
     }
     matched = distinct.size() >= 3 && hits >= (strict ? 8 : 3) &&
               hits * 10 >= int(std::max(native.size(), times.size())) * (strict ? 9 : 7);
+    if (matched) {
+        complete = std::find(toNative.begin(), toNative.end(), -1) == toNative.end();
+        for (size_t n = 0; n < cues.size(); ++n) {
+            auto &cue = cues[n];
+            cue.row = toNative[n];
+            if (cue.row >= 0) {
+                cue.text = f.rows[cue.row].text;
+                cue.translation = f.rows[cue.row].translation;
+            }
+        }
+    }
 }
 void TailTimeline::observe(int index, int64_t position) {
     if (last == index)
@@ -360,17 +452,17 @@ std::optional<View> TailTimeline::update(const Frame &f, const Snapshot &s,
         return {};
     if (s.relocate || f.manual) {
         last = -1;
-        samples.clear();
-        offset = 0;
-        rejected = false;
+        // Seeking invalidates the previous transition, not a verified song offset.
+        if (!ready()) {
+            samples.clear();
+            offset = 0;
+        }
     }
-    if (f.manual)
-        return {};
     if (!local) {
-        if (f.mode != Mode::Timed || f.rows.empty() || f.scroll < 0)
+        if (f.manual && !ready())
             return {};
-        const bool tail = f.scroll >= 99.99;
-        if (toTime.size() != f.rows.size() || checkedAt <= s.tick || (tail && !wasTail)) {
+        const bool haveRows = f.mode == Mode::Timed && !f.rows.empty();
+        if (!matched && haveRows && (toTime.size() != f.rows.size() || checkedAt <= s.tick)) {
             const size_t key = fingerprint(f);
             if (toTime.size() != f.rows.size() || signature != key) {
                 signature = key;
@@ -378,14 +470,13 @@ std::optional<View> TailTimeline::update(const Frame &f, const Snapshot &s,
             }
             checkedAt = s.tick + 1200;
         }
-        wasTail = tail;
-        if (!matched || (tail && !ready()))
+        // A validated snapshot belongs to this track, even if the panel later
+        // stops scrolling or its accessibility tree disappears completely.
+        if (matched && haveRows && observed && canBridge(f) && s.playing && !s.relocate &&
+            *observed < toTime.size() && int(*observed) != last && fingerprint(f) == signature)
+            observe(int(*observed), s.position);
+        if (!ready())
             return {};
-        if (!tail) {
-            if (observed && *observed < f.rows.size() && s.playing && !s.relocate)
-                observe(int(*observed), s.position);
-            return {};
-        }
     }
     auto pos = s.position - offset;
     auto it = std::upper_bound(cues.begin(), cues.end(), pos,
@@ -393,20 +484,18 @@ std::optional<View> TailTimeline::update(const Frame &f, const Snapshot &s,
     if (it == cues.begin())
         return View{s.title, s.artist};
     --it;
-    if (it->text.empty() || (it->end >= 0 && pos >= it->end))
-        return View{s.title, s.artist};
     const int index = int(it - cues.begin());
-    if (!local) {
-        if (toNative[index] < 0)
-            return {};
-        return compose(f, size_t(toNative[index]), translate);
-    }
-    View v{it->text, L"", true, false, index};
-    for (++it; it != cues.end(); ++it)
-        if (!it->text.empty()) {
-            v.secondary = it->text;
-            break;
-        }
-    return v;
+    const auto next = it + 1;
+    const bool ended = it->end >= 0 && pos >= it->end;
+    // A short breath should not flash the song title. A longer instrumental
+    // previews the upcoming line. Keep the final phrase dimmed until track change.
+    if (!local && it->row < 0)
+        return {};
+    if (ended && next != cues.end() && next->start - it->end >= 4000 && (local || next->row >= 0))
+        return View{L"•  •  •", next->text};
+    auto second = translate ? it->translation : L"";
+    if (second.empty() && next != cues.end() && (local || next->row >= 0))
+        second = next->text;
+    return View{it->text, std::move(second), !ended, false, it->row < 0 ? index : it->row};
 }
 } // namespace lyrics

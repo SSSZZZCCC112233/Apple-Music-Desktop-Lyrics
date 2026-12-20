@@ -131,7 +131,7 @@ struct Reader::Impl {
         frame.dpi = GetDpiForWindow(window);
         frame.mode = frame.rows.empty() ? Mode::Loading : Mode::Timed;
     }
-    Frame sample(const Snapshot &s, int permission, bool hidden) {
+    Frame sample(const Snapshot &s, int permission, bool hidden, bool independent) {
         const auto now = GetTickCount64();
         if (!IsWindow(window)) {
             forget();
@@ -162,6 +162,15 @@ struct Reader::Impl {
         }
         state.permission = permission;
         state.minimized = minimized;
+        if (independent) {
+            // A verified timeline no longer needs UIA polling. Preserve the
+            // user's panel and the root used for the optional seek control.
+            if (state.owned && !minimized && permission != 1)
+                restore();
+            else if (view || !frame.rows.empty())
+                resetView();
+            return {};
+        }
         if (now < nextAttempt)
             return frame;
         if (!root) {
@@ -243,11 +252,9 @@ struct Reader::Impl {
                         return frame;
                     }
                 }
-                if (++retries > 3) {
+                nextAttempt = retryAt(++retries, now);
+                if (retries > 3)
                     frame.mode = Mode::Unavailable;
-                    nextAttempt = UINT64_MAX;
-                } else
-                    nextAttempt = now + (250ull << (retries - 1));
                 return frame;
             }
             view->GetCurrentPatternAs(UIA_ScrollPatternId, guid_of<IUIAutomationScrollPattern>(),
@@ -270,8 +277,10 @@ struct Reader::Impl {
             collect();
             if (frame.rows.empty()) {
                 nextAttempt = retryAt(++retries, now);
-                if (retries > 3)
+                if (retries > 3) {
+                    resetView();
                     frame.mode = Mode::Unavailable;
+                }
                 return frame;
             }
             retries = 0;
@@ -316,10 +325,10 @@ bool Reader::scrubber(int64_t duration, int permille) {
         return false;
     }
 }
-Frame Reader::read(const Snapshot &s, int permission, bool hidden) {
+Frame Reader::read(const Snapshot &s, int permission, bool hidden, bool independent) {
     Frame f;
     try {
-        f = impl->sample(s, permission, hidden);
+        f = impl->sample(s, permission, hidden, independent);
     } catch (const winrt::hresult_error &) {
         impl->forget();
         const auto n = ++impl->retries;

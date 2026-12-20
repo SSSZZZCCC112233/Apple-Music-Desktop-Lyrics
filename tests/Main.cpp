@@ -38,7 +38,8 @@ int main(int argc, char **argv) {
         CHECK(retryAt(1, 10) == 260);
         CHECK(retryAt(2, 10) == 510);
         CHECK(retryAt(3, 10) == 1010);
-        CHECK(retryAt(4, 10) == UINT64_MAX);
+        CHECK(retryAt(4, 10) > 2010 && retryAt(4, 10) < 10010);
+        CHECK(retryAt(20, 10) >= 15010 && retryAt(20, 10) <= 60010);
         return 0;
     }
     if (test == "BrowseStyle") {
@@ -69,6 +70,14 @@ int main(int argc, char **argv) {
         sample.tick += 80;
         sample.position = 12000;
         CHECK(timeline.apply(sample).relocate);
+        sample.position = 221000;
+        sample.tick += 200;
+        auto tail = timeline.apply(sample);
+        sample.tick += 40;
+        sample.newItem = true;
+        CHECK(timeline.apply(sample).epoch == tail.epoch);
+        sample.album = L"Live";
+        CHECK(timeline.apply(sample).epoch != tail.epoch);
         Session s;
         MediaEvent e{L"browser", L"title", L"artist", 2000, 180000, true};
         CHECK(!s.apply(e).active);

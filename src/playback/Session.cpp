@@ -8,9 +8,16 @@ Snapshot Session::apply(const MediaEvent &e) {
         static_cast<MediaEvent &>(next) = e;
         next.active = true;
     }
+    // MediaPropertiesChanged may just republish metadata in the middle of
+    // playback. Only keep a known recording across a continuous progress tick.
+    const bool continuous = current.playing && e.playing && current.position > 12000 &&
+                            e.tick >= current.tick && e.tick - current.tick <= 1500 &&
+                            e.position >= current.position && e.position - current.position <= 2000 &&
+                            !e.title.empty() && !e.artist.empty() && e.duration > 0;
     next.clearRows =
         next.active != current.active ||
-        (next.active && (e.newItem || current.title != e.title || current.artist != e.artist ||
+        (next.active && ((e.newItem && !continuous) || current.title != e.title ||
+                         current.artist != e.artist || current.album != e.album ||
                          current.duration != e.duration));
     if (next.clearRows)
         ++next.epoch;

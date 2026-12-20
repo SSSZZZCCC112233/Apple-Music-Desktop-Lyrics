@@ -4,7 +4,7 @@
 
 Keep the current and next lines above your other windows, even when Apple Music is minimized. Click through the lyrics while you work. Rest the pointer over them when you need playback controls.
 
-**[Download public release v0.2.2 for Windows x64](https://github.com/SSSZZZCCC112233/Apple-Music-Desktop-Lyrics/releases/download/v0.2.2/AppleMusicLyrics-Setup-0.2.2-x64.exe)** · [Release notes and checksum](https://github.com/SSSZZZCCC112233/Apple-Music-Desktop-Lyrics/releases/tag/v0.2.2) · [Report an issue](https://github.com/SSSZZZCCC112233/Apple-Music-Desktop-Lyrics/issues)
+**[Download v0.3.1 for Windows x64](https://github.com/SSSZZZCCC112233/Apple-Music-Desktop-Lyrics/releases/download/v0.3.1/AppleMusicLyrics-Setup-0.3.1-x64.exe)** · [Release notes and checksum](https://github.com/SSSZZZCCC112233/Apple-Music-Desktop-Lyrics/releases/tag/v0.3.1) · [Report an issue](https://github.com/SSSZZZCCC112233/Apple-Music-Desktop-Lyrics/issues)
 
 ![Two-line desktop lyrics with hover controls](docs/images/overlay.png)
 
@@ -41,13 +41,15 @@ Choose a native, minimal white or neon gradient preset. Adjust typeface, size, w
 ## Sync and limitations
 
 - Sync is line by line. The second line normally shows the next lyric. Word timing and paired translations are unavailable in this release. Songs without timed lyrics may show track information only. The app leaves your library unchanged when it cannot verify favorite status.
-- **Outro sync in v0.2.4** follows Apple Music while its panel scrolls, then uses verified line timestamps. Without reliable timing, 手动 indicates manual mode. Rest the pointer to show the toolbar and use the wheel to browse. The previous interval-based prediction is removed.
+- **Full-track sync in v0.3.1** uses playback time after validation, even when the panel stops scrolling or the player is minimized. Short pauses keep the previous line. Gaps of at least four seconds preview the next line. The final line stays through the outro. Slow panels are retried with backoff. Cache retries skip older files already ruled out for this track. Each pass checks up to 32 files and reads up to 8 MiB. Without verified timing, panel tracking and manual scrolling remain available.
 - **Local files take priority.** Choose 本曲选择 LRC / TTML… in the tray menu for the current play. For future playback, open the local lyrics folder and add `Artist - Title.lrc` or `Artist - Title.ttml`. Replace invalid filename characters with underscores. Choose 恢复自动匹配并重试 to reload. Use matching UTF-8 files up to 512 KiB. TTML support covers paragraphs with absolute begin and optional end times. Relative timing and word animation are unsupported.
 - **Apple Music timing** is opt-in via the tray. After local files, the app can check Apple Music’s cached lyrics for matching duration and line order before going online. This works without screen capture when minimized. Missing or conflicting timing falls back to other sources.
 - **Optional online matching** is off by default. Enable 允许联网匹配时间轴（LRCLIB） in the tray. When no usable local file is found, the app sends title, artist, album if available and duration to [LRCLIB](https://lrclib.net/docs). It may search again by title if the lookup returns no usable match. It never sends your Apple account or lyric text. The app checks the native line sequence and requires playback calibration for fallback results. Check the current match status in the tray menu.
-- In an earlier core build, 131 of 144 verifiable transitions (**90.97%**) displayed the correct line within 0–300 ms of Apple Music’s highlight. The five-song test ran on one machine. Another 39 transitions lacked a reliable reference. This test has not been repeated on v0.2.3. [Method and results](docs/DEVELOPMENT.md)
+- In an earlier core build, 131 of 144 verifiable transitions (**90.97%**) displayed the correct line within 0–300 ms of Apple Music’s highlight. The five-song test ran on one machine. Another 39 transitions lacked a reliable reference. This test has not been repeated on v0.3.1. [Method and results](docs/DEVELOPMENT.md)
 
-## Roadmap
+## Current stage and roadmap
+
+v0.3.1 provides the core desktop lyrics experience. Future releases will refine the visual design and interaction, improve timing coverage and pursue the 95% synchronization target while keeping the native Win32/C++ app lightweight.
 
 - [ ] **Typography and motion** — Improve line transitions, long-line scrolling and contrast on light backgrounds.
 - [ ] **Progress within a line** — Gently highlight the current word or character when reliable timing is available.

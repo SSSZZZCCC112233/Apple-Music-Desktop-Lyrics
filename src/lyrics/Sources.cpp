@@ -1,5 +1,6 @@
 #include "Sources.h"
 #include "AppleTiming.h"
+#include "Guard.h"
 #include "app/Consent.h"
 #include <fstream>
 #include <thread>
@@ -133,7 +134,7 @@ struct Sources::Job {
     std::atomic_bool cancelled{}, done{};
     SourceState result = SourceState::Failed;
     Cues cues;
-    bool transient{}, fallback{}, cache{};
+    bool transient{}, fallback{};
     void run(const Snapshot &s) {
         if (cancelled)
             return;
@@ -142,7 +143,7 @@ struct Sources::Job {
         auto path = fallback ? L"/api/search?track_name=" + escape(baseTitle(s.title)) : queryFor(s);
         if (path.empty())
             return;
-        Internet session{WinHttpOpen(L"Apple-Music-Desktop-Lyrics/0.2.3 "
+        Internet session{WinHttpOpen(L"Apple-Music-Desktop-Lyrics/0.3.1 "
                                      L"(https://github.com/SSSZZZCCC112233/Apple-Music-Desktop-Lyrics)",
                                      WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
                                      WINHTTP_NO_PROXY_BYPASS, 0)};
@@ -202,10 +203,14 @@ struct Sources::Job {
     }
 };
 Sources::~Sources() {
+    if (cacheJob)
+        cacheJob->cancelled = true;
     if (job)
         job->cancelled = true;
 }
 SourceState Sources::status() const {
+    if (cacheJob && state != SourceState::Online)
+        return SourceState::Loading;
     if (state == SourceState::Online || state == SourceState::Apple) {
         if (track.mismatch())
             return SourceState::NoMatch;
@@ -216,20 +221,43 @@ SourceState Sources::status() const {
 }
 std::optional<View> Sources::update(const Frame &f, const Snapshot &s, std::optional<size_t> row,
                                     bool translate) {
-    if (apple && !started && !selected && !job && attempts < 2 && s.epoch == epoch && s.active &&
-        s.playing && s.tick >= due && s.tick < until && f.epoch == epoch && f.mode == Mode::Timed &&
-        !f.manual && f.rows.size() >= 3) {
-        try {
-            job = std::make_shared<Job>();
-            job->cache = true;
+    const bool automatic = !selected && state != SourceState::Apple && !(state == SourceState::Invalid && started) &&
+                           s.epoch == epoch && f.epoch == epoch && s.active;
+    const bool tail = (s.duration > 0 && s.position >= s.duration - 45000) || f.scroll >= 99.99;
+    const bool eligible = automatic && apple && !cacheJob && s.playing && s.duration > 0;
+    const bool scheduled = eligible && s.tick >= due &&
+                           (attempts < 4 || (attempts == 4 && tail));
+    bool changedPanel = false;
+    if (automatic && (apple || enabled) && f.mode == Mode::Timed && !f.manual &&
+        f.rows.size() >= 3 && f.rows.size() <= 4096 &&
+        (!panel || scheduled || ((!apple || eligible) && !refreshed && s.tick >= nextPanelCheck))) {
+        nextPanelCheck = s.tick + 1200;
+        changedPanel = panel && fingerprint(*panel) != fingerprint(f);
+        if (!panel || changedPanel) {
+            panel = std::make_shared<Frame>(f);
+            search.reset();
+        }
+    }
+    // Spend one extra check on updated text or, if the panel does not change,
+    // on a late cache write. Keep the separate outro check in reserve.
+    const bool refresh = eligible && !scheduled && !refreshed && attempts >= 4 &&
+                         (changedPanel || (attempts == 4 && s.tick >= due + 27000));
+    if ((scheduled || refresh) && panel) {
+        if (refresh)
+            refreshed = true;
+        else
             ++attempts;
-            state = SourceState::Loading;
-            std::thread([item = job, frame = f, duration = s.duration, folder = cacheFolder] {
+        try {
+            cacheJob = std::make_shared<Job>();
+            if (!search)
+                search = std::make_shared<AppleSearch>();
+            std::thread([item = cacheJob, frame = panel, duration = s.duration, folder = cacheFolder,
+                         history = search] {
                 try {
                     winrt::init_apartment();
                     try {
                         item->cues = matchAppleTiming(folder.empty() ? appleLyricFolder() : folder,
-                                                      frame, duration, item->cancelled);
+                                                      *frame, duration, item->cancelled, history.get());
                     } catch (...) {
                     }
                     winrt::uninit_apartment();
@@ -238,18 +266,33 @@ std::optional<View> Sources::update(const Frame &f, const Snapshot &s, std::opti
                 item->done = true;
             }).detach();
         } catch (...) {
-            job.reset();
-            attempts = 2;
-            state = SourceState::Native;
+            cacheJob.reset();
+            attempts = 5;
         }
     }
+    // An online reply can also arrive just after UIA went away. Reuse only
+    // this epoch's text, never a cached scroll position as a timing anchor.
+    if (state == SourceState::Online && panel && !track.ready() && f.rows.empty() &&
+        f.epoch == epoch && !f.manual)
+        return track.update(*panel, s, {}, translate);
     return track.update(f, s, row, translate);
 }
 bool Sources::poll(const Snapshot &s, bool allow, const fs::path &file, bool reset, bool useApple) {
+    if (state == SourceState::Apple && useApple && epoch == s.epoch && !reset && file.empty()) {
+        enabled = allow;
+        return false;
+    }
     bool changed = false;
     if (epoch != s.epoch || reset || !file.empty() || enabled != allow || apple != useApple) {
         apple = useApple;
         enabled = allow;
+        if (cacheJob)
+            cacheJob->cancelled = true;
+        cacheJob.reset();
+        panel.reset();
+        search.reset();
+        nextPanelCheck = 0;
+        refreshed = false;
         if (job)
             job->cancelled = true;
         job.reset();
@@ -259,7 +302,7 @@ bool Sources::poll(const Snapshot &s, bool allow, const fs::path &file, bool res
             started = selected = false;
             track = {};
             state = SourceState::Native;
-            due = s.tick + 650;
+            onlineAt = due = s.tick + 650;
             until = due + 3600;
             attempts = 0;
             if (s.active) {
@@ -280,24 +323,32 @@ bool Sources::poll(const Snapshot &s, bool allow, const fs::path &file, bool res
     }
     if (!s.active || selected)
         return changed;
-    if (job && job->cache) {
-        if (!job->done)
-            return changed;
-        auto result = std::move(job);
-        if (!result->cues.empty()) {
-            track.set(epoch, std::move(result->cues), false);
+    if (cacheJob && cacheJob->done) {
+        auto result = std::move(cacheJob);
+        if (!result->cancelled && !result->cues.empty()) {
+            if (job)
+                job->cancelled = true;
+            job.reset();
+            panel.reset();
+            search.reset();
+            // The native document was already validated on the worker. Never
+            // require a second accessibility read or recalibrate it from scroll.
+            track.set(epoch, std::move(result->cues), true);
             state = SourceState::Apple;
             started = true;
             return true;
         }
-        state = SourceState::Native;
-        if (attempts < 2)
-            due = s.tick + 1350;
+        // Two quick checks, two spaced retries, and at most one final check
+        // as we enter the outro. No polling loop over the cache directory.
+        constexpr uint64_t delays[] = {1350, 6000, 18000, 3000, 0};
+        due = s.tick + delays[attempts - 1];
     }
-    // A session may be paused for minutes before its first playable lyric frame.
+    if (state == SourceState::Apple)
+        return changed;
+    // Let a permitted online lookup proceed after two misses or a late panel.
     if (apple && !started && attempts < 2 && !s.playing)
         until = s.tick + 4250;
-    if (apple && !started && attempts < 2 && s.tick < until)
+    if (apple && !started && s.tick < until && (attempts < 2 || cacheJob))
         return changed;
     if (!enabled)
         return changed;
@@ -309,7 +360,7 @@ bool Sources::poll(const Snapshot &s, bool allow, const fs::path &file, bool res
         }
         job.reset();
     }
-    if (!started && s.playing && s.tick >= due && s.tick >= nextRequest && s.tick >= retryAtMs &&
+    if (!started && s.playing && s.tick >= onlineAt && s.tick >= nextRequest && s.tick >= retryAtMs &&
         !s.title.empty() && !s.artist.empty() && s.duration > 0 && !busy.exchange(true)) {
         started = true;
         try {

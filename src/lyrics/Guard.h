@@ -59,7 +59,11 @@ inline void observe(PanelState &s, bool open, bool transition) {
     s.open = open;
 }
 inline uint64_t retryAt(unsigned n, uint64_t now) {
-    return n > 3 ? UINT64_MAX : now + (250ull << (n - 1));
+    // Back off passive reads on slow loads. The separate three-toggle limit
+    // still applies, so a closed panel is never forced open by these retries.
+    if (n > 3)
+        return now + (n == 4 ? 4000 : n == 5 ? 12000 : 30000);
+    return now + (250ull << (n - 1));
 }
 inline bool canBridge(const Frame &f) {
     return f.mode == Mode::Timed && !f.manual && f.scroll >= 0 && f.scroll < 99.99;

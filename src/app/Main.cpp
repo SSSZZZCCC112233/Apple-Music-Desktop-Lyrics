@@ -464,9 +464,8 @@ class Window {
                             continue;
                         }
                     }
-                    // Local timestamps work without the Apple Music lyrics panel.
-                    auto frame =
-                        reader.read(s, permission, hidden || sources.status() == SourceState::Local);
+                    auto frame = reader.read(s, permission, hidden || source == SourceState::Local,
+                                             sources.independent());
                     if (media.pending())
                         continue;
                     auto row = locator.locate(frame, s);
@@ -672,7 +671,7 @@ class Window {
             if (online ||
                 MessageBoxW(hwnd,
                             L"启用后，程序会向 lrclib.net "
-                            L"发送曲名、艺人、专辑和时长，匹配尾段时间轴。\n\n不发送 Apple "
+                            L"发送曲名、艺人、专辑和时长，匹配整首歌的时间轴。\n\n不发送 Apple "
                             L"账号或本地歌词。可随时在托盘菜单关闭。",
                             L"允许联网匹配？", MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) == IDYES) {
                 prefs.online = !prefs.online;
