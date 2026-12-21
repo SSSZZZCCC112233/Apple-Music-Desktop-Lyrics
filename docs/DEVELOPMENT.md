@@ -27,7 +27,7 @@ ctest --test-dir work/full -C Release --output-on-failure
 The desktop smoke test positions a demo window under the pointer and opens its settings. Keep the pointer still. The separate `tools/MeasureNative.ps1` tool controls live playback, seeking and window state. It requires explicit opt-in via `-ControlPlayback` and is excluded below.
 
 ```powershell
-cmake --build work/full --config Release --target RenderSmoke SettingsSmoke NativeProbe
+cmake --build work/full --config Release --target RenderSmoke RenderChecks SettingsSmoke NativeProbe
 pwsh -NoProfile -File tests/DesktopSmoke.ps1
 ```
 
@@ -44,7 +44,7 @@ The synchronization tests run offline. The optional `work/full/Release/SyncTests
 
 ```powershell
 ISCC.exe installer/AppleMusicLyrics.iss
-Get-FileHash outputs/AppleMusicLyrics-Setup-0.3.1-x64.exe -Algorithm SHA256
+Get-FileHash outputs/AppleMusicLyrics-Setup-0.4.0-x64.exe -Algorithm SHA256
 ```
 
 安装包包含浮窗、监听程序和许可证。测试与测量工具仅供开发使用。
@@ -63,6 +63,6 @@ These figures come from an earlier core build on one PC with five songs. A pass 
 | 还原后 / Restored | 45 / 49 | 91.84% | 12 |
 | 总计 / Total | 131 / 144 | 90.97% | 39 |
 
-v0.3.1 未重测此指标。最小化状态的参考时间由其他两次可见窗口的回放推算，需单列。目标是每组至少五首歌、50 次有效换行、无缺失参照，分别达到 95%。
+v0.4.0 未重测此指标。最小化状态的参考时间由其他两次可见窗口的回放推算，需单列。目标是每组至少五首歌、50 次有效换行、无缺失参照，分别达到 95%。
 
-This benchmark has not been repeated on v0.3.1. Minimized references are projections from two visible replays and must be reported separately. The goal is 95% in each window state with at least five songs, 50 scored transitions and no missing references per group.
+This benchmark has not been repeated on v0.4.0. Minimized references are projections from two visible replays and must be reported separately. The goal is 95% in each window state with at least five songs, 50 scored transitions and no missing references per group.

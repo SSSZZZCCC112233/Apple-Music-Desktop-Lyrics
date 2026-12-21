@@ -22,6 +22,8 @@ int main() {
     ShowWindow(back, SW_SHOWNOACTIVATE);
     UpdateWindow(back);
     lyrics::Renderer r(layer);
+    r.theme.lineCount = 1;
+    r.theme.lines[0].size = MulDiv(35, 96, GetDpiForWindow(layer));
     r.draw({L"晚风吹过街角的灯", L"影子落在窗前", true});
     ShowWindow(layer, SW_SHOWNOACTIVATE);
     Sleep(170);
@@ -47,10 +49,13 @@ int main() {
     unsigned background = p[0] & 0xffffffU;
     // Do not save desktop pixels. Only report counts and geometry.
     int edges[2][2] = {{width, 0}, {width, 0}}, pixels[2] = {};
+    int firstY = height, lastY = 0;
     for (int j = 0; j < height; j++)
         for (int i = 0; i < width; i++) {
             if ((p[j * width + i] & 0xffffffU) == background)
                 continue;
+            firstY = std::min(firstY, j);
+            lastY = std::max(lastY, j);
             int k = j < height / 2;
             edges[k][0] = std::min(edges[k][0], i);
             edges[k][1] = std::max(edges[k][1], i);
@@ -61,6 +66,11 @@ int main() {
     DeleteDC(memory);
     ReleaseDC(nullptr, screen);
     printf("background=%06x focusRetained=%d\n", background, focus);
+    printf("ink rows %d..%d\n", firstY, lastY);
+    if (lastY - firstY > 51 || std::abs(firstY + lastY - height) > 10) {
+        puts("Single line still displays secondary text or is not vertically centered");
+        return 8;
+    }
     if (!focus || !background)
         return 6;
     for (int k = 0; k < 2; k++) {

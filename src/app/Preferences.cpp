@@ -24,6 +24,11 @@ std::wstring encode(const Theme &t) {
     put(root, L"gap", t.gap);
     put(root, L"minimum", t.minimum);
     put(root, L"cover", t.cover);
+    put(root, L"style", int(t.style));
+    put(root, L"alignment", int(t.alignment));
+    put(root, L"lineCount", t.lineCount);
+    put(root, L"glass", int(t.glass));
+    put(root, L"albumGlow", t.albumGlow);
     for (int i = 0; i < 2; ++i) {
         const auto &l = t.lines[i];
         JsonObject o;
@@ -32,6 +37,7 @@ std::wstring encode(const Theme &t) {
         put(o, L"weight", l.weight);
         put(o, L"spacing", l.spacing);
         put(o, L"color", l.color);
+        put(o, L"paperColor", t.paper[i]);
         put(o, L"opacity", l.opacity);
         put(o, L"outline", l.outline);
         put(o, L"shadow", l.shadow);
@@ -51,6 +57,17 @@ bool decode(const std::wstring &json, Theme &target) {
         t.gap = get(root, L"gap", 0, 40);
         t.minimum = get(root, L"minimum", 9, 40);
         t.cover = get(root, L"cover", 0, 1) != 0;
+        // v0.3.1 themes and preferences share the same envelope.
+        if (root.HasKey(L"style"))
+            t.style = Style(get(root, L"style", 0, int(Style::Paper)));
+        if (root.HasKey(L"alignment"))
+            t.alignment = Align(get(root, L"alignment", 0, int(Align::Right)));
+        if (root.HasKey(L"lineCount"))
+            t.lineCount = get(root, L"lineCount", 1, 3);
+        if (root.HasKey(L"glass"))
+            t.glass = Glass(get(root, L"glass", 0, 1));
+        if (root.HasKey(L"albumGlow"))
+            t.albumGlow = get(root, L"albumGlow", 0, 1) != 0;
         for (int i = 0; i < 2; ++i) {
             auto &l = t.lines[i];
             auto o = root.GetNamedObject(key(i));
@@ -62,6 +79,8 @@ bool decode(const std::wstring &json, Theme &target) {
             l.weight = get(o, L"weight", 100, 900);
             l.spacing = get(o, L"spacing", -2, 15);
             l.color = get(o, L"color", 0, 0xffffff);
+            if (o.HasKey(L"paperColor"))
+                t.paper[i] = get(o, L"paperColor", 0, 0xffffff);
             l.opacity = get(o, L"opacity", 5, 100);
             l.outline = get(o, L"outline", 0, 6);
             l.shadow = get(o, L"shadow", 0, 12);
@@ -100,8 +119,7 @@ static bool writeJson(const Path &p, const std::wstring &data) {
         std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
         f << winrt::to_string(data);
         f.close();
-        if (f &&
-            MoveFileEx(tmp.c_str(), p.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        if (f && MoveFileEx(tmp.c_str(), p.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
             return true;
         DeleteFile(tmp.c_str());
         return false;
@@ -135,6 +153,9 @@ bool savePrefs(const Preferences &p, Path path) {
         put(o, L"permission", p.permission);
         put(o, L"delay", p.delay);
         put(o, L"hoverMs", p.hoverMs);
+        put(o, L"scheme", int(p.scheme));
+        put(o, L"language", int(p.language));
+        put(o, L"albumAccent", p.albumAccent);
         put(o, L"placed", p.placed);
         put(o, L"locked", p.locked);
         put(o, L"translate", p.translate);
@@ -160,6 +181,11 @@ Preferences loadPrefs(Path path) {
         const double ms = o.GetNamedNumber(L"hoverMs", ToolbarHover::defaultMs);
         if (ms >= ToolbarHover::minMs && ms <= ToolbarHover::maxMs && std::fmod(ms, 100.0) == 0)
             p.hoverMs = static_cast<int>(ms);
+        const double scheme = o.GetNamedNumber(L"scheme", 0);
+        if (scheme == 1 || scheme == 2)
+            p.scheme = Scheme(int(scheme));
+        p.language = o.GetNamedNumber(L"language", 0) == 1 ? Language::English : Language::Chinese;
+        p.albumAccent = o.GetNamedNumber(L"albumAccent", 0) == 1;
         p.placed = get(o, L"placed", 0, 1) != 0;
         p.locked = get(o, L"locked", 0, 1) != 0;
         p.translate = get(o, L"translate", 0, 1) != 0;

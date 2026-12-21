@@ -34,20 +34,20 @@ std::optional<size_t> Locator::locate(const Frame &f, const Snapshot &s) {
     }
     return candidate;
 }
-View compose(const Frame &f, std::optional<size_t> row, bool translate) {
+View compose(const Frame &f, std::optional<size_t> row, bool translate, bool english) {
     View v{f.title, f.artist};
     switch (f.mode) {
     case Mode::Ask:
-        v.secondary = L"点击这里，选择是否自动打开歌词面板";
+        v.secondary = english ? L"Click to choose whether to open the lyrics panel" : L"点击这里，选择是否自动打开歌词面板";
         return v;
     case Mode::Loading:
-        v.secondary = L"正在载入歌词…";
+        v.secondary = english ? L"Loading lyrics…" : L"正在载入歌词…";
         return v;
     case Mode::Unavailable:
-        v.secondary = L"暂时无法读取歌词";
+        v.secondary = english ? L"Lyrics are currently unavailable" : L"暂时无法读取歌词";
         return v;
     case Mode::Instrumental:
-        v.secondary = L"纯音乐，敬请欣赏";
+        v.secondary = english ? L"Instrumental" : L"纯音乐，敬请欣赏";
         return v;
     case Mode::Info:
         return v;
@@ -65,6 +65,12 @@ View compose(const Frame &f, std::optional<size_t> row, bool translate) {
     v.highlight = !r.text.empty() && f.mode == Mode::Timed;
     v.scrollable = f.mode == Mode::Text;
     v.index = static_cast<int>(*row);
+    for (size_t i = *row; i > 0; --i) {
+        if (!f.rows[i - 1].text.empty()) {
+            v.previous = f.rows[i - 1].text;
+            break;
+        }
+    }
     v.secondary = translate ? r.translation : L"";
     if (v.secondary.empty())
         for (size_t i = *row + 1; i < f.rows.size(); ++i) {

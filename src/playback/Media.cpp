@@ -39,15 +39,15 @@ MediaEvent Media::poll() {
                            GlobalSystemMediaTransportControlsSessionPlaybackStatus::Closed) {
             detach();
             player = candidate;
-            token = player.MediaPropertiesChanged(
-                [flag = dirty](auto &&, auto &&) { flag->store(true); });
+            token =
+                player.MediaPropertiesChanged([flag = dirty](auto &&, auto &&) { flag->store(true); });
             dirty->store(true);
         }
     }
     last.newItem = dirty->exchange(false);
     if (last.newItem) {
         requested = false;
-        tint = std::make_shared<std::atomic_int>(-1);
+        art = std::make_shared<std::atomic<Cover>>();
     }
     if (last.newItem || last.title.empty()) {
         auto props = player.TryGetMediaPropertiesAsync().get();
@@ -68,18 +68,18 @@ MediaEvent Media::poll() {
     return last;
 }
 
-static bool adjustVolume(int difference) {
+static int sessionVolume(int permille) {
     DWORD pid{};
     auto hwnd = appleWindow();
     if (!hwnd)
-        return false;
+        return -1;
     GetWindowThreadProcessId(hwnd, &pid);
     auto dev = winrt::create_instance<IMMDeviceEnumerator>(__uuidof(MMDeviceEnumerator));
     winrt::com_ptr<IMMDevice> endpoint;
     winrt::check_hresult(dev->GetDefaultAudioEndpoint(eRender, eMultimedia, endpoint.put()));
     winrt::com_ptr<IAudioSessionManager2> manager;
-    winrt::check_hresult(endpoint->Activate(__uuidof(IAudioSessionManager2), CLSCTX_ALL, nullptr,
-                                            manager.put_void()));
+    winrt::check_hresult(
+        endpoint->Activate(__uuidof(IAudioSessionManager2), CLSCTX_ALL, nullptr, manager.put_void()));
     winrt::com_ptr<IAudioSessionEnumerator> sessions;
     winrt::check_hresult(manager->GetSessionEnumerator(sessions.put()));
     int count{};
@@ -94,11 +94,24 @@ static bool adjustVolume(int difference) {
             continue;
         auto vol = ctrl.try_as<ISimpleAudioVolume>();
         float value{};
-        if (vol && SUCCEEDED(vol->GetMasterVolume(&value)))
-            return SUCCEEDED(
-                vol->SetMasterVolume(std::clamp(value + difference * .01f, 0.f, 1.f), nullptr));
+        if (vol && SUCCEEDED(vol->GetMasterVolume(&value))) {
+            if (permille >= 0) {
+                value = std::clamp(permille, 0, 1000) / 1000.f;
+                if (FAILED(vol->SetMasterVolume(value, nullptr)))
+                    return -1;
+            }
+            return int(std::lround(value * 1000));
+        }
     }
-    return false;
+    return -1;
+}
+int Media::volume(int permille) {
+    try {
+        if (player && !dirty->load())
+            return sessionVolume(permille);
+    } catch (...) {
+    }
+    return -1;
 }
 bool Media::seekable() const {
     try {
@@ -118,21 +131,16 @@ bool Media::command(int id, int value) {
             return player.TryTogglePlayPauseAsync().get();
         case 2:
             return player.TrySkipNextAsync().get();
-        case 4:
-        case 5:
-            return adjustVolume(id == 4 ? -5 : 5);
         case 6:
             return seekable() && last.duration > 0 &&
-                   player
-                       .TryChangePlaybackPositionAsync(last.duration * std::clamp(value, 0, 1000) *
-                                                       10)
+                   player.TryChangePlaybackPositionAsync(last.duration * std::clamp(value, 0, 1000) * 10)
                        .get();
         }
     } catch (...) {
     }
     return false;
 }
-static winrt::fire_and_forget readCover(Player source, std::shared_ptr<std::atomic_int> output) {
+static winrt::fire_and_forget readCover(Player source, std::shared_ptr<std::atomic<Cover>> output) {
     try {
         co_await winrt::resume_background();
         using namespace winrt::Windows::Graphics::Imaging;
@@ -146,31 +154,34 @@ static winrt::fire_and_forget readCover(Player source, std::shared_ptr<std::atom
         if (decoder.PixelWidth() > 4096 || decoder.PixelHeight() > 4096)
             co_return;
         BitmapTransform tx;
-        tx.ScaledWidth(12);
-        tx.ScaledHeight(12);
-        auto data = co_await decoder.GetPixelDataAsync(
-            BitmapPixelFormat::Rgba8, BitmapAlphaMode::Ignore, tx,
-            ExifOrientationMode::IgnoreExifOrientation, ColorManagementMode::DoNotColorManage);
+        tx.ScaledWidth(Artwork::edge);
+        tx.ScaledHeight(Artwork::edge);
+        auto data = co_await decoder.GetPixelDataAsync(BitmapPixelFormat::Rgba8, BitmapAlphaMode::Ignore,
+                                                       tx, ExifOrientationMode::IgnoreExifOrientation,
+                                                       ColorManagementMode::DoNotColorManage);
         auto pixels = data.DetachPixelData();
-        int sat = 0;
-        for (uint32_t i = 0; i + 3 < pixels.size(); i += 4) {
-            int a = pixels[i], b = pixels[i + 1], c = pixels[i + 2];
-            int delta = std::max({a, b, c}) - std::min({a, b, c});
-            if (delta > sat) {
-                sat = delta;
-                *output = ((128 + a / 2) << 16) | ((128 + b / 2) << 8) | (128 + c / 2);
-            }
+        auto result = std::make_shared<Artwork>();
+        if (pixels.size() != result->bgra.size())
+            co_return;
+        result->color = albumTone({pixels.data(), pixels.size()});
+        for (uint32_t i = 0; i < pixels.size(); i += 4) {
+            result->bgra[i] = pixels[i + 2];
+            result->bgra[i + 1] = pixels[i + 1];
+            result->bgra[i + 2] = pixels[i];
+            result->bgra[i + 3] = 255;
         }
+        // Old requests have a different output slot, never overwrite the new track.
+        output->store(result);
     } catch (...) {
     }
 }
-int Media::cover(bool enabled) {
+Cover Media::cover(bool enabled) {
     if (!enabled || !player)
-        return -1;
+        return {};
     if (!requested) {
         requested = true;
-        readCover(player, tint);
+        readCover(player, art);
     }
-    return tint->load();
+    return art->load();
 }
 } // namespace lyrics

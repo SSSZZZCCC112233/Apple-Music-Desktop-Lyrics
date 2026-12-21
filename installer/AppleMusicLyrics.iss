@@ -6,8 +6,8 @@ CreateUninstallRegKey=no
 AppId=AppleMusicLyrics.Win11
 #endif
 AppName=Apple Music 桌面歌词
-AppVersion=0.3.1
-VersionInfoVersion=0.3.1.0
+AppVersion=0.4.0
+VersionInfoVersion=0.4.0.0
 AppPublisher=SSSZZZCCC112233
 AppPublisherURL=https://github.com/SSSZZZCCC112233/Apple-Music-Desktop-Lyrics
 AppSupportURL=https://github.com/SSSZZZCCC112233/Apple-Music-Desktop-Lyrics/issues
@@ -29,7 +29,7 @@ OutputDir=..\work
 OutputBaseFilename=IsolatedSetup
 #else
 OutputDir=..\outputs
-OutputBaseFilename=AppleMusicLyrics-Setup-0.3.1-x64
+OutputBaseFilename=AppleMusicLyrics-Setup-0.4.0-x64
 #endif
 CloseApplications=yes
 RestartApplications=no
@@ -88,12 +88,18 @@ Name: "{group}\Apple Music 桌面歌词"; Filename: "{app}\AppleMusicLyrics.exe"
 Name: "{group}\卸载桌面歌词"; Filename: "{uninstallexe}"
 
 [Registry]
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "AppleMusicLyrics.Watcher"; ValueData: """{app}\LyricsWatcher.exe"""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "AppleMusicLyrics.Watcher"; ValueData: """{app}\LyricsWatcher.exe"""; Flags: uninsdeletevalue; Check: KeepStartupChoice
 
 [Run]
 Filename: "{app}\LyricsWatcher.exe"; Flags: nowait skipifsilent
 
 [Code]
+var InstallWatcher: Boolean;
+function KeepStartupChoice: Boolean;
+begin
+  Result := InstallWatcher;
+end;
+
 procedure StopCompanion;
 var W: HWND; I: Integer;
 begin
@@ -110,6 +116,8 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   StopCompanion;
+  InstallWatcher := (not FileExists(ExpandConstant('{app}\LyricsWatcher.exe'))) or
+    RegValueExists(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'AppleMusicLyrics.Watcher');
   Result := '';
 end;
 

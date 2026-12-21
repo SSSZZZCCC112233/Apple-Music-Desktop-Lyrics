@@ -41,10 +41,14 @@ int main(int argc, char **argv) {
         p.width = 777;
         p.locked = true;
         p.hoverMs = 3700;
+        p.scheme = Scheme::Dark;
+        p.language = Language::English;
+        p.albumAccent = true;
         const auto path = L"hover.test.json";
         VERIFY(savePrefs(p, path));
         auto q = loadPrefs(path);
         VERIFY(q.hoverMs == 3700 && q.width == 777 && q.locked);
+        VERIFY(q.scheme == Scheme::Dark && q.language == Language::English && q.albumAccent);
         ToolbarHover bar;
         VERIFY(!bar.update({2, 2}, 0, q.hoverMs, true));
         VERIFY(!bar.update({2, 2}, 3699, q.hoverMs, true));
@@ -57,9 +61,18 @@ int main(int argc, char **argv) {
         in.close();
         auto json = JsonObject::Parse(winrt::to_hstring(body));
         json.Remove(L"hoverMs");
+        json.Remove(L"scheme");
+        json.Remove(L"language");
+        json.Remove(L"albumAccent");
+        auto legacy = json.GetNamedObject(L"theme");
+        for (auto key : {L"style", L"alignment", L"lineCount", L"glass", L"albumGlow"})
+            legacy.Remove(key);
+        legacy.GetNamedObject(L"primary").SetNamedValue(L"size", JsonValue::CreateNumberValue(41));
         std::ofstream(path) << winrt::to_string(json.Stringify());
         q = loadPrefs(path);
         VERIFY(q.hoverMs == 2000 && q.locked && q.width == 777);
+        VERIFY(q.theme.lines[0].size == 41 && q.theme.lineCount == 2 && q.scheme == Scheme::System);
+        VERIFY(q.theme.style == Style::Clear && q.theme.alignment == Align::Center && !q.albumAccent);
         json.SetNamedValue(L"hoverMs", JsonValue::CreateNumberValue(-50));
         std::ofstream(path) << winrt::to_string(json.Stringify());
         q = loadPrefs(path);
@@ -93,6 +106,9 @@ int main(int argc, char **argv) {
         VERIFY(delayMs(-100) == 0 && delayMs(11000) == 3000);
         VERIFY(commandAt(0, 600) == 0 && commandAt(599, 600) == 11 && commandAt(600, 600) == -1);
     } else if (test == "Themes") {
+        Theme native;
+        VERIFY(native.lines[0].color == 0xffffff && native.lines[0].outline == 0);
+        VERIFY(native.lines[1].opacity < native.lines[0].opacity);
         auto t = preset(2);
         t.lines[1].size = 28;
         auto json = encode(t);
@@ -100,6 +116,20 @@ int main(int argc, char **argv) {
         Theme other;
         VERIFY(decode(json, other) && other.lines[1].size == 28);
         VERIFY(!decode(L"{}", other) && other.lines[1].size == 28);
+        using namespace winrt::Windows::Data::Json;
+        auto opts = JsonObject::Parse(json);
+        opts.SetNamedValue(L"style", JsonValue::CreateNumberValue(3));
+        opts.SetNamedValue(L"lineCount", JsonValue::CreateNumberValue(3));
+        opts.SetNamedValue(L"alignment", JsonValue::CreateNumberValue(1));
+        opts.SetNamedValue(L"glass", JsonValue::CreateNumberValue(1));
+        opts.SetNamedValue(L"albumGlow", JsonValue::CreateNumberValue(0));
+        VERIFY(decode(opts.Stringify().c_str(), other));
+        auto saved = JsonObject::Parse(encode(other));
+        VERIFY(saved.GetNamedNumber(L"lineCount", 0) == 3);
+        VERIFY(saved.GetNamedNumber(L"style", 0) == 3 && saved.GetNamedNumber(L"glass", 0) == 1);
+        VERIFY(saved.GetNamedNumber(L"alignment", 0) == 1 && saved.GetNamedNumber(L"albumGlow", 1) == 0);
+        opts.SetNamedValue(L"lineCount", JsonValue::CreateNumberValue(7));
+        VERIFY(!decode(opts.Stringify().c_str(), other) && encode(other) == std::wstring(saved.Stringify().c_str()));
         t.lines[0].size = 65535;
         VERIFY(!decode(encode(t), other) && other.lines[1].size == 28);
     } else if (test == "Startup") {

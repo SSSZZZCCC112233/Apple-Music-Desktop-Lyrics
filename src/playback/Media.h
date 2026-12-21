@@ -1,6 +1,7 @@
 #include <windows.h>
 #pragma once
 #include "Session.h"
+#include "overlay/Appearance.h"
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Media.Control.h>
@@ -17,14 +18,15 @@ class Media {
     MediaEvent last{};
     uint64_t checked{};
     void detach();
-    std::shared_ptr<std::atomic_int> tint = std::make_shared<std::atomic_int>(-1);
+    std::shared_ptr<std::atomic<Cover>> art = std::make_shared<std::atomic<Cover>>();
     bool requested{};
 
   public:
     MediaEvent poll();
     bool command(int id, int value);
     bool seekable() const;
-    int cover(bool enabled);
+    Cover cover(bool enabled);
+    int volume(int permille = -1);
     bool pending() const { return dirty->load(); }
     ~Media() { detach(); }
 };

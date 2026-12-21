@@ -1,59 +1,101 @@
-// Run explicitly in an interactive session. No live player or saved user data.
+// Real Win32 controls with synthetic data and process-local preferences.
 #include "app/Settings.h"
+#include "VisualSnapshot.h"
 #include <commctrl.h>
 #include <winrt/base.h>
 #include <cstdio>
+#include <string>
 using namespace lyrics;
-int main(int argc, char **) {
+using namespace lyrics::settings;
+#define CHECK(expr)                                                                                     \
+    if (!(expr)) {                                                                                      \
+        std::printf("failure %d %s\n", __LINE__, #expr);                                                \
+        return 1;                                                                                       \
+    }
+int main(int argc, char **argv) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     winrt::init_apartment(winrt::apartment_type::single_threaded);
-    int saved = ToolbarHover::defaultMs;
+    Preferences p;
+    int changes = 0, closes = 0, requested = 0;
+    const auto path = L"settings-smoke.test.json";
     auto open = [&] {
-        return editStyle(GetModuleHandle(nullptr), Theme{}, saved,
-                         [&](const Theme &, int ms, bool closed, bool apply) {
-                             if (closed && apply)
-                                 saved = ms;
-                         });
+        SettingsHooks h;
+        h.changed = [&] {
+            if (savePrefs(p, path))
+                ++changes;
+        };
+        h.closed = [&] { ++closes; };
+        h.action = [&](int action) { requested = action; };
+        h.source = [] { return std::wstring(L"Offline test"); };
+        return editStyle(GetModuleHandle(nullptr), p, std::move(h));
     };
     auto h = open();
-    if (!h)
-        return 1;
-    auto slider = GetDlgItem(h, 110);
-    auto check = [&](int pos, const wchar_t *expected) {
-        wchar_t text[40]{};
-        GetDlgItemText(h, 130, text, 40);
-        return SendMessage(slider, TBM_GETPOS, 0, 0) == pos && !wcscmp(text, expected);
-    };
-    auto click = [&](int id) { SendMessage(h, WM_COMMAND, MAKEWPARAM(id, BN_CLICKED), 0); };
-    if (!check(20, L"2.0 秒"))
-        return 2;
-    if (argc > 1) {
-        auto end = GetTickCount64() + 2000;
-        MSG msg;
-        while (GetTickCount64() < end) {
-            while (PeekMessage(&msg, nullptr, 0, 0, PM_REMOVE))
-                DispatchMessage(&msg);
-            Sleep(10);
+    CHECK(h && IsWindow(h));
+    if (argc == 2 && std::string(argv[1]) == "--hold") {
+        auto until = GetTickCount64() + 6500;
+        MSG m;
+        while (IsWindow(h) && GetTickCount64() < until) {
+            while (PeekMessage(&m, nullptr, 0, 0, PM_REMOVE)) {
+                TranslateMessage(&m);
+                DispatchMessage(&m);
+            }
+            Sleep(12);
         }
+        if (IsWindow(h))
+            DestroyWindow(h);
+        return 0;
     }
-    SendMessage(slider, TBM_SETPOS, TRUE, 37);
-    SendMessage(h, WM_HSCROLL, TB_ENDTRACK, reinterpret_cast<LPARAM>(slider));
-    click(12);
-    click(14);
-    if (!check(37, L"3.7 秒"))
-        return 3;
-    click(34);
-    if (saved != 3700)
-        return 4;
+    auto click = [&](int id) {
+        SendMessage(h, WM_COMMAND, MAKEWPARAM(id, BN_CLICKED), 0);
+        UpdateWindow(h);
+    };
+    auto slide = [&](int id, int n) {
+        auto s = GetDlgItem(h, id);
+        if (!s)
+            return false;
+        SendMessage(s, TBM_SETPOS, TRUE, n);
+        SendMessage(h, WM_HSCROLL, TB_ENDTRACK, reinterpret_cast<LPARAM>(s));
+        UpdateWindow(h);
+        return true;
+    };
+    CHECK(changes == 0);
+    CHECK(snapshot::window(h, "native-settings", true));
+    CHECK(slide(Size, 43) && p.theme.lines[0].size == 43);
+    CHECK(loadPrefs(path).theme.lines[0].size == 43);
+    click(Second);
+    CHECK(slide(Size, 25) && p.theme.lines[1].size == 25);
+    click(Album);
+    CHECK(p.theme.cover && loadPrefs(path).theme.cover);
+    CHECK(snapshot::window(h, "album-color"));
+    click(navFirst + Interaction);
+    CHECK(slide(Hover, 37));
+    CHECK(p.hoverMs == 3700 && loadPrefs(path).hoverMs == 3700);
+    click(navFirst + Appearance);
+    click(Reset);
+    CHECK(p.theme == Theme{} && p.hoverMs == 3700);
+    click(navFirst + Sync);
+    click(Translation);
+    CHECK(requested == 0 && !p.translate);
+    click(Official);
+    CHECK(requested == 13 && !p.appleTiming);
+    for (int i = 0; i < 7; i++) {
+        click(navFirst + i);
+        CHECK(IsWindowVisible(GetDlgItem(h, navFirst + i)));
+    }
+    DestroyWindow(h);
+    CHECK(closes == 1);
+    p = loadPrefs(path);
+    p.scheme = Scheme::Light;
+    p.language = Language::English;
     h = open();
-    slider = GetDlgItem(h, 110);
-    if (!check(37, L"3.7 秒"))
-        return 5;
-    click(32);
-    if (!check(20, L"2.0 秒"))
-        return 6;
-    click(33);
-    if (saved != 3700)
-        return 7;
-    puts("Hover slider, theme switch, save, reopen, reset and cancel OK");
+    CHECK(snapshot::window(h, "english-light"));
+    click(navFirst + Interaction);
+    CHECK(SendDlgItemMessage(h, Hover, TBM_GETPOS, 0, 0) == 37);
+    click(Reset);
+    CHECK(p.hoverMs == 2000 && loadPrefs(path).hoverMs == 2000);
+    CHECK(p.language == Language::English && !p.translate);
+    DestroyWindow(h);
+    CHECK(closes == 2 && DeleteFile(path));
+    puts("Live changes, native sliders, page navigation, source consent routing, page reset and reopen "
+         "OK");
 }

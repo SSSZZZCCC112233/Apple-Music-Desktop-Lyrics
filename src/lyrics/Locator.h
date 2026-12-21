@@ -10,7 +10,8 @@ struct View {
     std::wstring primary, secondary;
     bool highlight{}, scrollable{};
     int index{-1};
+    std::wstring previous;
     bool operator==(const View &) const = default;
 };
-View compose(const Frame &, std::optional<size_t>, bool);
+View compose(const Frame &, std::optional<size_t>, bool, bool english = false);
 } // namespace lyrics

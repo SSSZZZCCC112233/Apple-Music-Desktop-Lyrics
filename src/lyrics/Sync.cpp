@@ -496,6 +496,8 @@ std::optional<View> TailTimeline::update(const Frame &f, const Snapshot &s,
     auto second = translate ? it->translation : L"";
     if (second.empty() && next != cues.end() && (local || next->row >= 0))
         second = next->text;
-    return View{it->text, std::move(second), !ended, false, it->row < 0 ? index : it->row};
+    const bool hasPrevious = index > 0 && (local || (it - 1)->row >= 0);
+    return View{it->text, std::move(second), !ended, false, it->row < 0 ? index : it->row,
+                hasPrevious ? (it - 1)->text : std::wstring{}};
 }
 } // namespace lyrics
