@@ -6,7 +6,7 @@
 
 A lightweight, click-through lyrics overlay for Apple Music on Windows 11. [Read the English guide](README.en.md).
 
-**[下载 v0.4.0 安装包](https://github.com/SSSZZZCCC112233/Apple-Music-Desktop-Lyrics/releases/download/v0.4.0/AppleMusicLyrics-Setup-0.4.0-x64.exe)** · [版本说明与校验文件](https://github.com/SSSZZZCCC112233/Apple-Music-Desktop-Lyrics/releases/tag/v0.4.0) · [反馈问题](https://github.com/SSSZZZCCC112233/Apple-Music-Desktop-Lyrics/issues)
+**[下载 v0.4.4 安装包](https://github.com/SSSZZZCCC112233/Apple-Music-Desktop-Lyrics/releases/download/v0.4.4/AppleMusicLyrics-Setup-0.4.4-x64.exe)** · [版本说明与校验文件](https://github.com/SSSZZZCCC112233/Apple-Music-Desktop-Lyrics/releases/tag/v0.4.4) · [反馈问题](https://github.com/SSSZZZCCC112233/Apple-Music-Desktop-Lyrics/issues)
 
 ![透明双行歌词和悬停控制栏](docs/images/overlay.png)
 
@@ -28,7 +28,8 @@ A lightweight, click-through lyrics overlay for Apple Music on Windows 11. [Read
 | 始终穿透 | 按 **Ctrl + Alt + L** 锁定或解锁。快捷键冲突时可从托盘解锁 |
 | 调整外观 | 在“设置 → 歌词外观”分别调整当前句和其他行，修改即时生效并自动保存。滚动到底部可导入或导出主题 |
 | 控制播放 | 上一首、暂停、继续和下一首。进度跳转需要可写的播放控件。音量仅调节匹配的 Apple Music 会话 |
-| 歌词显示过早 | 打开“更多”或“设置 → 歌词同步”，选择延后 0–3000 毫秒 |
+| 加入喜爱歌曲 | v0.4.4 中，点“更多”里的爱心，程序会短暂打开 Apple Music 的歌曲菜单，必要时还原播放器并在核对结束后重新最小化。只在确认未勾选时添加，已喜爱则保持原样。红心表示本次已确认，未点亮前不代表未收藏 |
+| 调整歌词快慢 | 打开“更多”或“设置 → 歌词同步”。v0.4.1 支持 ±3000 毫秒，负值提前，正值延后。提前需要匹配到时间轴。v0.4.0 仅支持延后 |
 | 隐藏或退出 | 暂停约 5 秒后自动隐藏。手动隐藏可从托盘恢复，退出后可从开始菜单或下次启动播放器时重新打开 |
 
 <details>
@@ -47,11 +48,11 @@ A lightweight, click-through lyrics overlay for Apple Music on Windows 11. [Read
 - **本地优先**　托盘 → “本曲选择 LRC / TTML…”可给当前播放临时指定时间文件。长期使用可打开本地歌词目录，放入 `艺人 - 曲名.lrc` 或 `艺人 - 曲名.ttml`，非法文件名字符换成下划线，选择“恢复自动匹配并重试”。支持 UTF-8、最大 512 KiB。TTML 读取带绝对 begin 时间的段落，可选 end，暂不支持相对时间与逐词动画。文件版本由用户确认。
 - **本机时间轴**　托盘可开启“优先使用 Apple Music 本机时间轴”。在用户指定的文件之后、联网之前，只读核对 Apple Music 已缓存的歌词时间、歌曲时长和原生行序。最小化时无需截图。没有匹配文件或出现时间冲突时回退。
 - **可选联网**　托盘 → “允许联网匹配时间轴（LRCLIB）”默认关闭。启用后，本地来源未匹配时会向 [LRCLIB](https://lrclib.net/docs) 发送曲名、艺人、可用的专辑名与时长。精确查询没有可用数据时可再用曲名搜索一次。不会发送 Apple 账号或歌词正文。返回的时间轴要通过原生歌词行序核对，备用搜索还需连续播放以校准。托盘菜单会显示匹配状态。
-- 早期核心版本在一台机器上对照 5 首歌曲。144 次有可靠参照的换行中，131 次在原生高亮后 0–300 毫秒内显示正确行，约 **90.97%**。另有 39 次缺少可靠参照。v0.4.0 尚未重新测量这一指标。[测量方式和分组数据](docs/DEVELOPMENT.md)
+- 早期核心版本在一台机器上对照 5 首歌曲。144 次有可靠参照的换行中，131 次在原生高亮后 0–300 毫秒内显示正确行，约 **90.97%**。另有 39 次缺少可靠参照。[测量方式和分组数据](docs/DEVELOPMENT.md)
 
 ## 当前阶段与迭代方向
 
-v0.4.0 采用原生 Win32 和 Direct2D 绘制，下一步继续改善视觉细节和时间轴匹配。玻璃效果使用透明层和高光，无需截取桌面。
+本项目采用原生 Win32 和 Direct2D 绘制，下一步继续改善视觉细节和时间轴匹配。玻璃效果使用透明层和高光，无需截取桌面。
 
 - [ ] **同步达到 95%**　在普通窗口、最小化、还原后三种状态下，分别争取至少 95% 的换行在原生高亮后 300 毫秒内正确显示。抢先、错行和漏行均计失败。
 

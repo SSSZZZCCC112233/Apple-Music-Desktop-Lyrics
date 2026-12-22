@@ -44,13 +44,21 @@ The synchronization tests run offline. The optional `work/full/Release/SyncTests
 
 ```powershell
 ISCC.exe installer/AppleMusicLyrics.iss
-Get-FileHash outputs/AppleMusicLyrics-Setup-0.4.0-x64.exe -Algorithm SHA256
+Get-FileHash outputs/AppleMusicLyrics-Setup-0.4.4-x64.exe -Algorithm SHA256
 ```
 
 安装包包含浮窗、监听程序和许可证。测试与测量工具仅供开发使用。
 The installer includes the overlay, watcher and license. Test and measurement tools are development-only.
 
 ## 换行测量 / Line timing
+
+`--probe` 使用本机已保存的时间轴开关和授权。启用 LRCLIB 时，实测和正式运行一样可能发起联网查询。数值日志末两列为当前显示来源和自动校准毫秒数。来源 0 表示没有时间轴参与当前显示，2 为 LRCLIB，3 为本地文件，8 为 Apple 本机时间轴。
+
+`--probe` uses saved consent and timing settings, including network requests if LRCLIB is enabled. The two trailing numeric columns record the displayed timing source (0 for no timeline, 2 for LRCLIB, 3 for a local file, 8 for Apple timing) and automatic correction in milliseconds.
+
+v0.4.2 在 Apple 时间轴匹配后和跳转后，仅在换行附近采样，每轮最多 90 秒、320 次。整体校正需要至少 3 次相邻换行的偏差跨度不超过 180 毫秒。窗口状态变化时保留本曲有效样本。一次同曲对照按进度条读数对齐两次播放，4 次可比换行的最小化与展开差值为 +8、+40、−44、−31 毫秒。另一次原生高亮在两种状态下都未匹配到浮窗行。该小样本只用于检查窗口状态差异。下表描述早期版本。
+
+In v0.4.2, a successful Apple match or a seek starts a calibration period limited to 90 seconds and 320 reads near line changes. A global correction requires three adjacent transitions with offsets spanning at most 180 ms. Window state changes preserve valid samples for the track. One paired playback check aligned by scrubber ticks yielded minimized minus visible differences of +8, +40, −44 and −31 ms. One other native highlight had no matching overlay row in either state. This small sample only checks window parity. The table below covers an earlier build.
 
 早期核心版，单机五首歌。原生高亮出现后 0–300 毫秒内显示正确行算通过，提前、超时、错行或漏行算失败。缺少可靠参照的事件另列。
 

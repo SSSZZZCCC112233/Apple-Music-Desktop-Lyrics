@@ -1,4 +1,5 @@
 #include "playback/Media.h"
+#include "playback/Favorite.h"
 #include "overlay/Renderer.h"
 #include "overlay/ToolbarHover.h"
 #include "overlay/Delivery.h"
@@ -12,9 +13,11 @@
 #include <deque>
 #include <windowsx.h>
 #include <thread>
+#include <future>
 #include <cstdio>
 #include <shellapi.h>
 #include <algorithm>
+#include <cmath>
 using namespace lyrics;
 
 namespace {
@@ -28,6 +31,8 @@ struct Packet {
     int64_t duration{};
     bool seek{};
     Cover art;
+    int timingSource{};
+    int correction{};
 };
 class Window {
   public:
@@ -47,6 +52,7 @@ class Window {
     std::atomic_bool stopping{}, hidden{};
     std::atomic_int permission{-1}, wheel{};
     std::atomic_uint64_t generation{};
+    std::atomic_uint64_t favoriteRequest{};
     uint64_t lastEpoch{}, anim{};
     bool qa{}, demo{}, shownOnce{};
     FILE *log{};
@@ -469,9 +475,11 @@ class Window {
         }
         if (id == 7) {
             HMENU menu = CreatePopupMenu();
-            for (int n : {0, 50, 100, 150, 200, 250, 300, 400, 500, 750, 1000, 1500, 2000, 3000}) {
-                auto label = tr(L"延后 ", L"Delay ") + std::to_wstring(n) + tr(L" 毫秒", L" ms");
-                AppendMenu(menu, MF_STRING | (lag == n ? MF_CHECKED : 0), n + 1, label.c_str());
+            for (int n : {-3000, -2000, -1000, -500, -300, -200, -150, -100, -50, 0, 50, 100,
+                          150, 200, 250, 300, 400, 500, 750, 1000, 1500, 2000, 3000}) {
+                auto label = (n < 0 ? tr(L"提前（需时间轴）", L"Early (timed) ") : tr(L"延后 ", L"Delay ")) +
+                             std::to_wstring(std::abs(n)) + tr(L" 毫秒", L" ms");
+                AppendMenu(menu, MF_STRING | (lag == n ? MF_CHECKED : 0), n + 3001, label.c_str());
             }
             POINT p;
             GetCursorPos(&p);
@@ -480,12 +488,12 @@ class Window {
             menuActive = false;
             DestroyMenu(menu);
             if (sel)
-                setDelay(sel - 1);
+                setDelay(sel - 3001);
             return;
         }
         if (id == 3) {
-            notify(tr(L"无法确认当前喜爱状态，未更改资料库。",
-                      L"Favorite status unavailable. No library changes made."));
+            if (!demo && !qa && lastEpoch && generation.load() == lastEpoch)
+                favoriteRequest = lastEpoch;
             return;
         }
         if (!demo && id >= 0 && id <= 2)
@@ -506,6 +514,7 @@ class Window {
         if (changed) {
             cancelToolbar();
             departing = {};
+            renderer->favorite = false;
         }
         if (move) {
             RECT rc{};
@@ -572,8 +581,9 @@ class Window {
         else if (!changed && timeChanged)
             paintBar();
         if (log && changed && lastEpoch == p.epoch && shown == p.view) {
-            fprintf(log, "%llu,%llu,%lld,%d,%d,%d,%d,1\n", GetTickCount64(), p.epoch, p.pos,
-                    p.view.index, int(p.mode), p.playing, int(p.view.highlight));
+            fprintf(log, "%llu,%llu,%lld,%d,%d,%d,%d,1,%d,%d\n", GetTickCount64(), p.epoch, p.pos,
+                    p.view.index, int(p.mode), p.playing, int(p.view.highlight), p.timingSource,
+                    p.correction);
             fflush(log);
         }
     }
@@ -589,6 +599,9 @@ class Window {
         Session session;
         Locator locator;
         PlaybackClock clock;
+        FavoriteGuard favorites;
+        std::future<Favorite> favoriteJob;
+        uint64_t favoriteEpoch = 0;
         Sources sources;
         Delivery delivery;
         SeekGuard scrolling;
@@ -624,12 +637,34 @@ class Window {
                             reset = true;
                         }
                     }
-                    if (!qa && sources.poll(s, online, file, reset, appleTiming)) {
+                    if (sources.poll(s, online, file, reset, appleTiming)) {
                         queue.clear();
                         delayed = {};
                         wheel = 0;
                     }
                     source = sources.status();
+                    // Do not block lyric timing while the native menu opens or refreshes.
+                    const auto requested = favoriteRequest.exchange(0);
+                    if (favoriteJob.valid()) {
+                        if (favoriteJob.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready)
+                            PostMessage(hwnd, WM_APP + 15, favoriteEpoch, int(favoriteJob.get()));
+                    } else if (requested && requested == s.epoch && s.active && !s.clearRows) {
+                        favoriteEpoch = requested;
+                        favoriteJob = std::async(std::launch::async,
+                            [this, s, &favorites, changes = media.changes()] {
+                                try {
+                                    winrt::init_apartment();
+                                    auto result = playerFavorite(s, favorites, s.epoch, true, [&] {
+                                        return !stopping && !changes->load() && generation == s.epoch &&
+                                               command.load() < 0;
+                                    });
+                                    winrt::uninit_apartment();
+                                    return result;
+                                } catch (...) {
+                                    return Favorite::Unknown;
+                                }
+                            });
+                    }
                     int volume = volumeRequest.exchange(-2);
                     if (volume != -2 && !s.clearRows && s.active)
                         PostMessage(hwnd, WM_APP + 14, 0, media.volume(volume));
@@ -690,8 +725,15 @@ class Window {
                             continue;
                         }
                     }
-                    auto frame = reader.read(s, permission, hidden || source == SourceState::Local,
-                                             sources.independent());
+                    const bool sampling = sources.needsAnchor(s);
+                    Frame frame;
+                    if (!sampling && sources.calibrating(s.tick) && !hidden && !s.relocate) {
+                        // Keep the validated track and panel ownership between short reads.
+                        frame.epoch = s.epoch;
+                    } else {
+                        frame = reader.read(s, permission, hidden || source == SourceState::Local,
+                                            sources.independent() && !sampling);
+                    }
                     if (media.pending())
                         continue;
                     auto row = locator.locate(frame, s);
@@ -704,10 +746,13 @@ class Window {
                         lastValid = 0;
                         manualRow = -1;
                     }
-                    row = lines.select(row, s.tick, s.relocate || !canBridge(frame));
+                    const bool settled = row && std::abs(frame.rows[*row].y * 96.0 /
+                        (frame.dpi ? frame.dpi : 96) - locator.inset) <= 6.0;
+                    row = lines.select(row, s.tick, s.relocate || !canBridge(frame), settled);
                     if (row)
                         lastValid = s.tick;
-                    auto timed = sources.update(frame, s, row, translate);
+                    const int adjustment = lag;
+                    auto timed = sources.update(frame, s, row, translate, adjustment);
                     source = sources.status();
                     if (!timed && !row && canBridge(frame) && lastValid &&
                         transitionWait(int(s.tick - lastValid), true, s.relocate)) {
@@ -751,7 +796,7 @@ class Window {
                         else if (frame.scroll >= 99.99)
                             v.secondary = tr(L"正在定位末段歌词…", L"Locating final lines…");
                     }
-                    const int wait = lag;
+                    const int wait = timed ? 0 : std::max(0, adjustment);
                     if (wait != oldDelay || (!v.highlight && !timed)) {
                         queue.clear();
                         delayed = {};
@@ -767,8 +812,16 @@ class Window {
                         v = delayed.primary.empty() ? View{s.title, s.artist} : delayed;
                     }
                     post({std::move(v), s.epoch, s.position, frame.mode, show, s.playing, s.duration,
-                          canSeek(s.duration, seekable), media.cover(useCover)});
-                    Sleep(s.playing && !hidden ? 34 : 300);
+                          canSeek(s.duration, seekable), media.cover(useCover),
+                          timed ? int(source.load()) : 0, sources.correction()});
+                    DWORD interval = 34;
+                    if (timed && sources.independent()) {
+                        const auto due = sources.nextChange();
+                        const auto spent = static_cast<int64_t>(GetTickCount64() - s.tick);
+                        const DWORD ceiling = sampling ? 40 : 80;
+                        interval = due < 0 ? ceiling : DWORD(std::clamp<int64_t>(due - spent, 8, ceiling));
+                    }
+                    Sleep(s.playing && !hidden ? interval : 300);
                 }
             } catch (...) {
                 if (closeIfGone())
@@ -845,7 +898,7 @@ class Window {
         AppendMenuW(menu, MF_STRING, 6, tr(L"恢复默认位置和尺寸", L"Restore size and position"));
         AppendMenuW(menu, MF_STRING | (translate ? MF_CHECKED : 0), 7,
                     tr(L"有官方中文译文时优先显示", L"Prefer Chinese translations"));
-        AppendMenuW(menu, MF_STRING, 8, tr(L"歌词延后…", L"Lyric delay…"));
+        AppendMenuW(menu, MF_STRING, 8, tr(L"歌词偏移…", L"Lyric offset…"));
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, sourceLabel());
         AppendMenuW(menu, MF_STRING | (appleTiming ? MF_CHECKED : 0), 13,
@@ -952,6 +1005,23 @@ class Window {
             return 0;
         }
         switch (msg) {
+        case WM_APP + 15: {
+            if (w != lastEpoch || w != generation.load() || !renderer)
+                return 0;
+            const auto result = Favorite(l);
+            renderer->favorite = result == Favorite::Saved;
+            if (toolbar.open && more)
+                paintBar();
+            if (renderer->favorite)
+                notify(tr(L"这首歌已在「喜爱歌曲」中。", L"This song is in Favorite Songs."));
+            else if (result == Favorite::Sent)
+                notify(tr(L"尚未确认收藏结果，未重复操作。请在 Apple Music 中查看。",
+                          L"Favorite not confirmed. No retry was made. Check Apple Music."));
+            else
+                notify(tr(L"无法核对当前歌曲或喜爱状态，请在 Apple Music 中确认。",
+                          L"Could not verify this song or its favorite status. Check Apple Music."));
+            return 0;
+        }
         case WM_APP + 14:
             renderer->volume = int(l);
             if (toolbar.open && more)
@@ -1152,10 +1222,9 @@ class Window {
         wc.lpszClassName = demo ? L"AMLyrics.Demo" : L"AMLyrics.Layer";
         wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
         RegisterClassW(&wc);
-        if (!qa && !demo)
+        if (!demo)
             prefs = loadPrefs();
-        if (!qa)
-            permission = prefs.permission;
+        permission = prefs.permission;
         lag = prefs.delay;
         englishUI = prefs.language == Language::English;
         useCover = prefs.theme.usesArt() || prefs.albumAccent;
@@ -1255,7 +1324,6 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR args, int) {
     unsigned seconds = 0;
     if (wcsncmp(args, L"--probe ", 8) == 0) {
         app.qa = true;
-        app.permission = 1;
         seconds = std::clamp(_wtoi(args + 8), 1, 3600);
         _wfopen_s(&app.log, L"work\\qa\\present.csv", L"w");
     }

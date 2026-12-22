@@ -31,6 +31,12 @@ inline RECT region(RECT bounds, RECT area, int width, int height) {
         return {};
     return c;
 }
+// Match the independent desktop sampler's 470 px viewport while scrolling.
+// The bottom controls can overlap several offscreen lyric buttons. At the
+// final scroll position the active line is free to move down the panel.
+inline int lyricHeight(int height, double scroll) {
+    return scroll >= 0 && scroll < 99.99 ? std::min(height, 470) : height;
+}
 inline int contrast(const unsigned *pixels, int stride, int w, int h, int y, int bottom) {
     if (!pixels || w > stride || y < 0 || y >= h || bottom - y < 20)
         return -1;

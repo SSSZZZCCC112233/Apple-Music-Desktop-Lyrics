@@ -176,7 +176,7 @@ Preferences loadPrefs(Path path) {
         p.width = get(o, L"width", 100, 16000);
         p.height = get(o, L"height", 60, 4000);
         p.permission = get(o, L"permission", -1, 1);
-        p.delay = get(o, L"delay", 0, 3000);
+        p.delay = get(o, L"delay", -3000, 3000);
         // A missing or invalid optional field must not discard older preferences.
         const double ms = o.GetNamedNumber(L"hoverMs", ToolbarHover::defaultMs);
         if (ms >= ToolbarHover::minMs && ms <= ToolbarHover::maxMs && std::fmod(ms, 100.0) == 0)

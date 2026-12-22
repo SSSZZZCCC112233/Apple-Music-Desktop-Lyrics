@@ -136,6 +136,16 @@ int main(int argc, char **argv) {
                 CHECK(rect.y1 < 6 && rect.y2 > s.height - 7);
                 CHECK(s.height == g.bounds.bottom - g.bounds.top);
                 CHECK(s.width == g.bounds.right - g.bounds.left);
+                if (expand) {
+                    const auto heart = g.center(3);
+                    const int radius = g.px(10);
+                    const auto before = ink(s, heart.y - radius, heart.y + radius);
+                    r.favorite = true;
+                    r.drawBar(popup, g);
+                    const auto saved = ink(s, heart.y - radius, heart.y + radius);
+                    CHECK(saved.red - saved.blue > before.red - before.blue + 1000);
+                    r.favorite = false;
+                }
             }
         }
     }

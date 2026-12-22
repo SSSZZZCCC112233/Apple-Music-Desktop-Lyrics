@@ -6,8 +6,8 @@ CreateUninstallRegKey=no
 AppId=AppleMusicLyrics.Win11
 #endif
 AppName=Apple Music 桌面歌词
-AppVersion=0.4.0
-VersionInfoVersion=0.4.0.0
+AppVersion=0.4.4
+VersionInfoVersion=0.4.4.0
 AppPublisher=SSSZZZCCC112233
 AppPublisherURL=https://github.com/SSSZZZCCC112233/Apple-Music-Desktop-Lyrics
 AppSupportURL=https://github.com/SSSZZZCCC112233/Apple-Music-Desktop-Lyrics/issues
@@ -29,7 +29,7 @@ OutputDir=..\work
 OutputBaseFilename=IsolatedSetup
 #else
 OutputDir=..\outputs
-OutputBaseFilename=AppleMusicLyrics-Setup-0.4.0-x64
+OutputBaseFilename=AppleMusicLyrics-Setup-0.4.4-x64
 #endif
 CloseApplications=yes
 RestartApplications=no

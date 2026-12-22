@@ -3,6 +3,7 @@
 #include "lyrics/Locator.h"
 #include "lyrics/Panel.h"
 #include "playback/Session.h"
+#include "playback/Favorite.h"
 #include <iostream>
 using namespace lyrics;
 #define CHECK(x)                                                                                        \
@@ -16,6 +17,59 @@ int main(int argc, char **argv) {
     if (argc != 2)
         return 2;
     std::string test = argv[1];
+    if (test == "FavoriteGuard") {
+        // The transport button is labelled 喜爱 even for a saved song.
+        CHECK(favoriteState(L"喜爱") == Favorite::Unknown);
+        CHECK(favoriteState(L"喜爱", 0) == Favorite::Available);
+        CHECK(favoriteState(L"Favorite", 0) == Favorite::Available);
+        CHECK(favoriteState(L"已喜爱", 1) == Favorite::Saved);
+        CHECK(favoriteState(L"喜爱", 1) == Favorite::Saved);
+        CHECK(favoriteState(L"Undo Favorite", 1) == Favorite::Saved);
+        CHECK(favoriteState(L"已喜爱", 0) == Favorite::Unknown);
+        CHECK(favoriteState(L"取消喜爱", 0) == Favorite::Unknown);
+        CHECK(favoriteState(L"Favorite", 2) == Favorite::Unknown);
+        CHECK(favoriteState(L"喜爱歌曲", 1) == Favorite::Unknown);
+        CHECK(favoriteState(L"减少推荐", 0) == Favorite::Unknown);
+        CHECK(favoriteState(L"") == Favorite::Unknown);
+        Snapshot s;
+        s.active = true;
+        s.title = L"夜";
+        s.artist = L"Artist";
+        s.epoch = 5;
+        CHECK(matchesPlayer(s, L"夜", L"Artist"));
+        CHECK(!matchesPlayer(s, L"夜", L"Other"));
+        CHECK(!matchesPlayer(s, L"下一首", L"Artist"));
+        FavoriteGuard guard;
+        int invoked = 0;
+        auto request = [&](Favorite state, uint64_t epoch, bool add, bool same = true) {
+            return guard.run(s, epoch, state, add, [&] { return same; }, [&] { ++invoked; });
+        };
+        CHECK(request(Favorite::Available, 5, false) == Favorite::Available);
+        CHECK(request(Favorite::Saved, 5, true) == Favorite::Saved);
+        CHECK(request(Favorite::Unknown, 5, true) == Favorite::Unknown);
+        CHECK(request(Favorite::Available, 4, true) == Favorite::Unknown);
+        CHECK(request(Favorite::Available, 5, true, false) == Favorite::Unknown);
+        CHECK(invoked == 0);
+        CHECK(request(Favorite::Available, 5, true) == Favorite::Sent);
+        CHECK(request(Favorite::Available, 5, true) == Favorite::Sent);
+        CHECK(request(Favorite::Saved, 5, true) == Favorite::Saved);
+        CHECK(invoked == 1);
+        int reads = 0;
+        CHECK(guard.verify([] { return true; }, [&](int) {
+            return ++reads == 2 ? Favorite::Saved : Favorite::Available;
+        }) == Favorite::Saved);
+        CHECK(reads == 2 && invoked == 1);
+        CHECK(guard.verify([] { return false; }, [&](int) {
+            ++reads;
+            return Favorite::Saved;
+        }) == Favorite::Sent);
+        CHECK(reads == 2 && invoked == 1);
+        CHECK(guard.verify([] { return true; }, [](int) { return Favorite::Unknown; }) == Favorite::Sent);
+        ++s.epoch;
+        CHECK(request(Favorite::Available, 6, true) == Favorite::Sent);
+        CHECK(invoked == 2);
+        return 0;
+    }
     if (test == "OldTree") {
         TrackGuard guard;
         CHECK(guard.accept(1, 123));
@@ -245,6 +299,14 @@ int main(int argc, char **argv) {
         CHECK(lines.select(6, 480, false) == 6);
         CHECK(lines.select(1, 490, true) == 1);
         CHECK(!lines.select({}, 500, true));
+        CHECK(lines.select(3, 510, false) == 3);
+        CHECK(lines.select(4, 550, false, true) == 3);
+        CHECK(lines.select(4, 600, false, true) == 3);
+        CHECK(lines.select(4, 655, false, true) == 4);
+        CHECK(lines.select(5, 660, false, true) == 4);
+        CHECK(lines.select(4, 695, false, true) == 4);
+        CHECK(lines.select(5, 760, false, true) == 4);
+        CHECK(lines.select(5, 865, false, false) == 4);
         SeekGuard afterGap;
         CHECK(!afterGap.confirm(-1, 10, true));
         CHECK(!afterGap.confirm(-1, 2150, false));

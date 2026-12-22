@@ -32,7 +32,11 @@ class Sources {
               bool useApple = false);
     SourceState status() const;
     bool independent() const { return track.independent(); }
+    int64_t nextChange() const { return track.nextChange(); }
+    bool calibrating(uint64_t now) const { return track.calibrating(now); }
+    bool needsAnchor(const Snapshot &s) const { return track.needsAnchor(s); }
+    int correction() const { return int(track.correction()); }
     std::optional<View> update(const Frame &f, const Snapshot &s, std::optional<size_t> row,
-                               bool translate);
+                               bool translate, int delayMs = 0);
 };
 } // namespace lyrics

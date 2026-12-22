@@ -10,7 +10,8 @@ inline int transitionWait(int elapsed, bool moving, bool seek) {
 struct FollowThrough {
     std::optional<size_t> current, pending;
     uint64_t since{};
-    std::optional<size_t> select(std::optional<size_t> row, uint64_t now, bool reset) {
+    std::optional<size_t> select(std::optional<size_t> row, uint64_t now, bool reset,
+                                 bool nearInset = false) {
         if (reset || !current) {
             pending.reset();
             return current = row;
@@ -23,7 +24,7 @@ struct FollowThrough {
             pending = row;
             since = now;
         }
-        const uint64_t delay = *row == *current + 1 ? 135 : 120;
+        const uint64_t delay = *row == *current + 1 ? (nearInset ? 95 : 135) : 120;
         if (now - since < delay)
             return current;
         pending.reset();

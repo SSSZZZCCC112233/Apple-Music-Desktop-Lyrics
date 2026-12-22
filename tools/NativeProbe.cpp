@@ -171,7 +171,8 @@ struct Observer {
                             continue;
                         int top = rect.top - area.top;
                         int c = reference::contrast(static_cast<unsigned *>(memory.pData),
-                                                    memory.RowPitch / 4, screen->w, screen->h, top,
+                                                    memory.RowPitch / 4, screen->w,
+                                                    reference::lyricHeight(screen->h, percent), top,
                                                     rect.bottom - area.top);
                         if (c > peak) {
                             best = i;

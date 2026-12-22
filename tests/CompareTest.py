@@ -5,6 +5,7 @@ from CompareNative import match
 # ms, epoch, position, row, mode, playing, highlighted, drawn
 good=[100,2,35000,6,4,1,1,1]
 assert match([good],2,6,95)==good
+assert match([good+[8]],2,6,95)==good+[8]
 for col,value in [(1,1),(4,5),(5,0),(6,0),(7,0)]:
     bad=good.copy()
     bad[col]=value

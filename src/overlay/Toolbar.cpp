@@ -83,11 +83,11 @@ void Renderer::drawBar(HWND hwnd, const Controls &g) {
         y = top + 55;
         for (auto cell : Controls::tools) {
             const float x = (cell.left + cell.right) * .5f;
-            if (cell.id == hover && cell.id != 3)
+            if (cell.id == hover)
                 c.rect({cell.left + 1.f, y - 16, cell.right - 1.f, y + 16}, ink, .13f, 16);
             switch (cell.id) {
-            case 3: // The client doesn't expose a reliable library state.
-                c.glyph(0xEB51, x, y, 16, ink, .42f);
+            case 3:
+                c.glyph(favorite ? 0xEB52 : 0xEB51, x, y, 16, favorite ? 0xff375f : ink);
                 break;
             case 13:
                 c.glyph(0xE767, 55, y, 16, ink, volume < 0 ? .45f : 1.f);

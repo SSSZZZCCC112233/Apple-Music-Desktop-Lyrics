@@ -515,7 +515,7 @@ struct Editor {
         case Sync:
             section(tr(L"同步", L"Timing"), 4);
             info(status);
-            range(Delay, tr(L"歌词延后", L"Delay"), 0, 3000, L" ms");
+            range(Delay, tr(L"提前需时间轴 / 延后", L"Early (timed) / Late"), -3000, 3000, L" ms");
             flag(Translation, tr(L"优先显示官方中文译文", L"Prefer Chinese translations"),
                  prefs.translate);
             flag(Automatic, tr(L"允许自动打开前台歌词面板", L"Open foreground lyrics panel"),
@@ -539,8 +539,8 @@ struct Editor {
             break;
         case About:
             section(tr(L"关于", L"About"), 4);
-            info(tr(L"Apple Music 桌面歌词    0.4.0    ·    MIT",
-                    L"Apple Music Desktop Lyrics    0.4.0    ·    MIT"));
+            info(tr(L"Apple Music 桌面歌词    0.4.4    ·    MIT",
+                    L"Apple Music Desktop Lyrics    0.4.4    ·    MIT"));
             link(Latest, tr(L"在 GitHub 查看更新", L"View releases on GitHub"));
             link(Github, tr(L"项目主页", L"Project home"));
             info(tr(L"独立社区项目，与 Apple Inc. 无隶属关系。",

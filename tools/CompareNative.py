@@ -75,7 +75,7 @@ def hidden_time(t,u,normal,hidden,restored,start,restart):
 def match(log,epoch,row,expected):
  for v in log:
   if v[1]!=epoch or v[4]!=4 or v[5]!=1 or v[3]<0:continue
-  if len(v)>=8 and v[6:]!=[1,1]:continue
+  if len(v)>=8 and v[6:8]!=[1,1]:continue
   if v[0] < expected-1200 or v[0]>=expected+1500:continue
   if v[3]==row or v[0]>=expected:return v
  return None

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(AppleMusicLyrics VERSION 0.4.0 LANGUAGES CXX)
+project(AppleMusicLyrics VERSION 0.4.4 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 add_compile_definitions(UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
@@ -11,11 +11,15 @@ target_include_directories(LyricsCore PUBLIC src)
 add_executable(LyricsTests tests/Main.cpp)
 target_link_libraries(LyricsTests PRIVATE LyricsCore)
 enable_testing()
-foreach(case OldTree RetryLimit BrowseStyle Dismissal SyncGate LineSelection PanelOwnership SessionEpoch)
+foreach(case OldTree RetryLimit BrowseStyle Dismissal SyncGate LineSelection PanelOwnership SessionEpoch FavoriteGuard)
   add_test(NAME ${case} COMMAND LyricsTests ${case})
 endforeach()
-add_executable(AppleMusicLyrics WIN32 src/app/Main.cpp src/playback/Media.cpp src/lyrics/Reader.cpp)
+add_executable(AppleMusicLyrics WIN32 src/app/Main.cpp src/playback/Media.cpp src/lyrics/Reader.cpp
+               src/playback/Favorite.cpp)
 target_link_libraries(AppleMusicLyrics PRIVATE LyricsCore windowsapp uiautomationcore ole32 oleaut32 d2d1 dwrite)
+add_executable(FavoriteProbe EXCLUDE_FROM_ALL tests/FavoriteProbe.cpp src/playback/Favorite.cpp
+               src/playback/Media.cpp src/lyrics/Reader.cpp)
+target_link_libraries(FavoriteProbe PRIVATE LyricsCore windowsapp uiautomationcore ole32 oleaut32)
 
 target_sources(LyricsCore PRIVATE src/lyrics/Locator.cpp)
 
@@ -72,6 +76,6 @@ target_link_libraries(SyncTests PRIVATE LyricsCore)
 foreach(case PlaybackClock TimeFiles SongTail SourceValidation SourceSwitch Alignment OutroReplay AppleTiming FullTimeline PhraseGaps
              NativeIndependent LateCache DelayedPanel
              NativeVersions NativeRoles NativeAlternate NativeOffset CoarseClock RetainCalibration PanelRefresh CacheDepth
-             VeryLateCache)
+             VeryLateCache ClockJitter CueDeadline NativePhase WindowParity)
  add_test(NAME ${case} COMMAND SyncTests ${case})
 endforeach()

@@ -22,7 +22,7 @@ struct Renderer {
     Theme theme;
     float bar{}, moreAlpha = 1;
     int hover = -1, tone = -1, delay{}, volume = -1;
-    bool playing{}, seek{}, locked{};
+    bool playing{}, seek{}, locked{}, favorite{};
     Cover artwork;
     long long pos{}, duration{};
     RECT content{};

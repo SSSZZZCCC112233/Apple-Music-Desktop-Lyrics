@@ -220,7 +220,7 @@ SourceState Sources::status() const {
     return state;
 }
 std::optional<View> Sources::update(const Frame &f, const Snapshot &s, std::optional<size_t> row,
-                                    bool translate) {
+                                    bool translate, int delayMs) {
     const bool automatic = !selected && state != SourceState::Apple && !(state == SourceState::Invalid && started) &&
                            s.epoch == epoch && f.epoch == epoch && s.active;
     const bool tail = (s.duration > 0 && s.position >= s.duration - 45000) || f.scroll >= 99.99;
@@ -274,8 +274,8 @@ std::optional<View> Sources::update(const Frame &f, const Snapshot &s, std::opti
     // this epoch's text, never a cached scroll position as a timing anchor.
     if (state == SourceState::Online && panel && !track.ready() && f.rows.empty() &&
         f.epoch == epoch && !f.manual)
-        return track.update(*panel, s, {}, translate);
-    return track.update(f, s, row, translate);
+        return track.update(*panel, s, {}, translate, delayMs);
+    return track.update(f, s, row, translate, delayMs);
 }
 bool Sources::poll(const Snapshot &s, bool allow, const fs::path &file, bool reset, bool useApple) {
     if (state == SourceState::Apple && useApple && epoch == s.epoch && !reset && file.empty()) {
@@ -331,9 +331,9 @@ bool Sources::poll(const Snapshot &s, bool allow, const fs::path &file, bool res
             job.reset();
             panel.reset();
             search.reset();
-            // The native document was already validated on the worker. Never
-            // require a second accessibility read or recalibrate it from scroll.
+            // The document is immediately usable even if the panel disappears.
             track.set(epoch, std::move(result->cues), true);
+            track.startCalibration(s.tick);
             state = SourceState::Apple;
             started = true;
             return true;

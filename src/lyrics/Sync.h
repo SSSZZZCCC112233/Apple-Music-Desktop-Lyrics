@@ -26,7 +26,12 @@ class TailTimeline {
     std::vector<int> toTime;
     int last{-1};
     std::vector<int64_t> samples;
-    int64_t offset{};
+    int64_t offset{}, nextMs{-1};
+    uint64_t calibrationUntil{}, panelTick{};
+    unsigned anchorReads{};
+    bool appleClock{};
+    int64_t phase{}, phaseFloor{-1}, confirmedStart{-1};
+    void calibrate(const Frame &, const Snapshot &, std::optional<size_t>);
     void bind(const Frame &);
     void observe(int index, int64_t position);
 
@@ -42,6 +47,20 @@ class TailTimeline {
         return rejected || (!local && !cues.empty() && !toTime.empty() && !matched);
     }
     std::optional<View> update(const Frame &, const Snapshot &, std::optional<size_t>,
-                               bool translate = true);
+                               bool translate = true, int delayMs = 0);
+    int64_t nextChange() const { return nextMs; }
+    void startCalibration(uint64_t now) {
+        if (local) {
+            appleClock = true;
+            last = -1;
+            samples.clear();
+            anchorReads = 0;
+            panelTick = 0;
+            calibrationUntil = now + 90000;
+        }
+    }
+    bool calibrating(uint64_t now) const { return now < calibrationUntil && anchorReads < 320; }
+    bool needsAnchor(const Snapshot &) const;
+    int64_t correction() const { return offset + phase; }
 };
 } // namespace lyrics

@@ -4,7 +4,7 @@
 
 Keep the current and next lines above your other windows, even when Apple Music is minimized. Click through the lyrics while you work. Rest the pointer over them when you need playback controls.
 
-**[Download v0.4.0 for Windows x64](https://github.com/SSSZZZCCC112233/Apple-Music-Desktop-Lyrics/releases/download/v0.4.0/AppleMusicLyrics-Setup-0.4.0-x64.exe)** · [Release notes and checksum](https://github.com/SSSZZZCCC112233/Apple-Music-Desktop-Lyrics/releases/tag/v0.4.0) · [Report an issue](https://github.com/SSSZZZCCC112233/Apple-Music-Desktop-Lyrics/issues)
+**[Download v0.4.4 for Windows x64](https://github.com/SSSZZZCCC112233/Apple-Music-Desktop-Lyrics/releases/download/v0.4.4/AppleMusicLyrics-Setup-0.4.4-x64.exe)** · [Release notes and checksum](https://github.com/SSSZZZCCC112233/Apple-Music-Desktop-Lyrics/releases/tag/v0.4.4) · [Report an issue](https://github.com/SSSZZZCCC112233/Apple-Music-Desktop-Lyrics/issues)
 
 ![Two-line desktop lyrics with hover controls](docs/images/overlay.png)
 
@@ -26,7 +26,8 @@ Choose English under 设置 → 通用 → 语言. Settings also support light, 
 | Keep clicks passing through | Press **Ctrl + Alt + L** to lock or unlock. If the shortcut is taken, use the tray menu |
 | Change the style | Go to Settings → Appearance. Changes appear immediately and save automatically. Scroll down to import or export JSON themes |
 | Control playback | Skip tracks, pause or resume. Seeking requires a writable playback control. Volume affects only the matching Apple Music audio session |
-| Delay early lyrics | Use the offset button to add 0–3000 ms of delay |
+| Add to Favorite Songs | In v0.4.4, select the heart under More. This briefly opens the Apple Music song menu and restores a minimized player for the check, then minimizes it again. Only an unchecked favorite can be added. A red heart means the favorite was confirmed. An outline alone does not indicate membership |
+| Adjust lyric timing | In v0.4.1, use the offset button or Timing settings to adjust by up to 3000 ms either way. Negative values advance lyrics and require a matched timeline. Positive values delay them. v0.4.0 supports delay only |
 | Hide or quit | The overlay hides after about 5 seconds on pause. Restore a hidden overlay from the tray. After quitting, launch it from Start or reopen Apple Music |
 
 <details>
@@ -45,11 +46,11 @@ Select Transparent, Frosted, Liquid Glass, Mini Player or Paper in Layout & moti
 - **Local files take priority.** Choose Select LRC or TTML file… in the tray menu for the current play. For future playback, open the local lyrics folder and add `Artist - Title.lrc` or `Artist - Title.ttml`. Replace invalid filename characters with underscores. Choose Retry automatic matching to reload. Use matching UTF-8 files up to 512 KiB. TTML support covers paragraphs with absolute begin and optional end times. Relative timing and word animation are unsupported.
 - **Apple Music timing** is opt-in via the tray. After local files, the app can check Apple Music’s cached lyrics for matching duration and line order before going online. This works without screen capture when minimized. Missing or conflicting timing falls back to other sources.
 - **Optional online matching** is off by default. Enable Allow online LRCLIB matching in the tray. When no usable local file is found, the app sends title, artist, album if available and duration to [LRCLIB](https://lrclib.net/docs). It may search again by title if the lookup returns no usable match. It never sends your Apple account or lyric text. The app checks the native line sequence and requires playback calibration for fallback results. Check the current match status in the tray menu.
-- In an earlier core build, 131 of 144 verifiable transitions (**90.97%**) displayed the correct line within 0–300 ms of Apple Music’s highlight. The five-song test ran on one machine. Another 39 transitions lacked a reliable reference. This test has not been repeated on v0.4.0. [Method and results](docs/DEVELOPMENT.md)
+- In an earlier core build, 131 of 144 verifiable transitions (**90.97%**) displayed the correct line within 0–300 ms of Apple Music’s highlight. The five-song test ran on one machine. Another 39 transitions lacked a reliable reference. [Method and results](docs/DEVELOPMENT.md)
 
 ## Current stage and roadmap
 
-v0.4.0 uses Win32 and Direct2D. The glass effect uses translucent layers and highlights without desktop capture. Future work will refine the visuals and expand timing coverage.
+The app uses Win32 and Direct2D. The glass effect uses translucent layers and highlights without desktop capture. Future work will refine the visuals and expand timing coverage.
 
 - [ ] **95% line sync** — Aim for at least 95% correct transitions within 300 ms after the native highlight in each window state, measured separately for normal, minimized and restored playback. Early, wrong and missing lines count as failures.
 

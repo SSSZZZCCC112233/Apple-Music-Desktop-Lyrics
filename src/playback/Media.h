@@ -28,6 +28,7 @@ class Media {
     Cover cover(bool enabled);
     int volume(int permille = -1);
     bool pending() const { return dirty->load(); }
+    std::shared_ptr<const std::atomic_bool> changes() const { return dirty; }
     ~Media() { detach(); }
 };
 } // namespace lyrics

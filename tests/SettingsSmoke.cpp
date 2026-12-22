@@ -74,6 +74,9 @@ int main(int argc, char **argv) {
     click(Reset);
     CHECK(p.theme == Theme{} && p.hoverMs == 3700);
     click(navFirst + Sync);
+    CHECK(slide(Delay, -4) && p.delay == -200 && loadPrefs(path).delay == -200);
+    CHECK(slide(Delay, 3) && p.delay == 150 && loadPrefs(path).delay == 150);
+    CHECK(slide(Delay, 0) && p.delay == 0);
     click(Translation);
     CHECK(requested == 0 && !p.translate);
     click(Official);

@@ -259,6 +259,161 @@ int main(int argc, char **argv) {
         }
         return 0;
     }
+    if (test == "ClockJitter") {
+        PlaybackClock clock;
+        s.position = 14500;
+        CHECK(clock.update(s) == 14500);
+        s.tick += 40;
+        s.position -= 70;
+        CHECK(clock.update(s) == 14540);
+        s.tick += 40;
+        s.position = 14580;
+        CHECK(clock.update(s) == 14580);
+        s.tick += 34;
+        s.position = 14510;
+        s.relocate = true;
+        CHECK(clock.update(s) == 14510);
+        s.relocate = false;
+        s.playing = false;
+        clock.update(s);
+        s.tick += 6000;
+        s.playing = true;
+        s.position = 15000;
+        s.age = 210;
+        CHECK(clock.update(s) == 15210);
+        return 0;
+    }
+    if (test == "WindowParity") {
+        Frame panel;
+        panel.epoch = s.epoch;
+        panel.mode = Mode::Timed;
+        panel.scroll = 24;
+        Cues cues;
+        for (int i = 0; i < 8; ++i) {
+            auto t = L"Verse " + std::to_wstring(i);
+            panel.rows.push_back({t});
+            cues.push_back({35000 + i * 12000, -1, t, i});
+        }
+        Frame gap;
+        gap.epoch = s.epoch;
+        TailTimeline time;
+        time.set(s.epoch, cues, true);
+        time.startCalibration(s.tick);
+        auto start = s.tick;
+        // Slow intro, then a temporary loss of UIA during minimization.
+        s.position = 24000;
+        CHECK(!time.needsAnchor(s));
+        for (int i = 1; i <= 3; ++i) {
+            s.position = cues[i].start - 2000;
+            s.tick = start + s.position;
+            CHECK(time.needsAnchor(s));
+            time.update(panel, s, i - 1);
+            if (i == 2)
+                time.update(gap, s, {});
+            s.position += 1050;
+            s.tick += 1050;
+            CHECK(time.update(panel, s, i)->index == i);
+        }
+        CHECK(time.correction() == -950 && !time.needsAnchor(s));
+        s.position = cues[4].start - 950;
+        CHECK(time.update(gap, s, {})->index == 4);
+        CHECK(time.update(panel, s, 4)->index == 4);
+        s.relocate = true;
+        s.position = 45000;
+        time.update(gap, s, {});
+        s.relocate = false;
+        CHECK(time.correction() == 0 && time.needsAnchor(s));
+        time.update(panel, s, 0);
+        s.position += 1000;
+        CHECK(time.update(panel, s, 1)->index == 1);
+        time.set(++s.epoch, cues, true);
+        CHECK(!time.needsAnchor(s) && time.correction() == 0);
+        gap.epoch = s.epoch;
+        time.startCalibration(s.tick);
+        for (int i = 0; i < 320; ++i) {
+            CHECK(time.needsAnchor(s));
+            time.update(gap, s, {});
+            s.tick += 40;
+        }
+        CHECK(!time.needsAnchor(s));
+        return 0;
+    }
+    if (test == "NativePhase") {
+        Frame f;
+        f.epoch = s.epoch;
+        f.mode = Mode::Timed;
+        f.scroll = 25;
+        Cues cues;
+        for (int i = 0; i != 8; ++i) {
+            auto text = L"Line " + std::to_wstring(i);
+            f.rows.push_back({text});
+            cues.push_back({5000 + i * 3000, -1, text, i});
+        }
+        TailTimeline time;
+        time.set(7, cues, true);
+        time.startCalibration(s.tick);
+        for (int i = 0; i != 4; ++i) {
+            s.position = cues[i].start - 610 + i * 10;
+            s.tick += 3000;
+            time.update(f, s, i, false, 250);
+        }
+        CHECK(!time.calibrating(s.tick) && time.correction() == -590);
+        s.position = cues[4].start - 591;
+        CHECK(time.update(f, s, {})->index == 3);
+        s.position++;
+        CHECK(time.update(f, s, {})->index == 4);
+        s.relocate = true;
+        CHECK(time.update(f, s, {})->index == 3 && time.correction() == 0);
+        s.relocate = false;
+        time.set(7, cues, true);
+        time.startCalibration(s.tick);
+        for (int i = 0; i != 5; ++i) {
+            s.position = cues[i].start + (i % 2 ? 700 : -650);
+            time.update(f, s, i);
+        }
+        CHECK(!time.calibrating(s.tick) && time.correction() == 0);
+        time.set(7, cues, true);
+        time.startCalibration(s.tick);
+        f.scroll = 100;
+        s.position = 7000;
+        CHECK(time.update(f, s, {})->index == 0);
+        f.scroll = 25;
+        time.update(f, s, 0);
+        s.position = 7300;
+        CHECK(time.update(f, s, 1)->index == 1);
+        CHECK(time.correction() == 0);
+        CHECK(time.update(f, s, {})->index == 1);
+        s.position = 10300;
+        f.rows[2].text = L"Other";
+        CHECK(time.update(f, s, 2)->index == 1);
+        s.position = 13300;
+        CHECK(time.update(f, s, 3, false, 250)->index == 2);
+        time.startCalibration(s.tick);
+        CHECK(!time.calibrating(s.tick + 91000));
+        return 0;
+    }
+    if (test == "CueDeadline") {
+        Frame f;
+        f.epoch = s.epoch;
+        TailTimeline time;
+        time.set(s.epoch, {{1000, 1550, L"one"}, {1600, 2600, L"two"}}, true);
+        s.position = 800;
+        CHECK(time.update(f, s, {}, true, -150)->index == -1);
+        CHECK(time.nextChange() == 50);
+        s.position += 50;
+        CHECK(time.update(f, s, {}, true, -150)->index == 0);
+        CHECK(time.nextChange() == 550);
+        s.position = 1650;
+        s.relocate = true;
+        CHECK(time.update(f, s, {}, true, 100)->index == 0);
+        CHECK(time.nextChange() == 50);
+        s.position += 50;
+        CHECK(time.update(f, s, {}, true, 100)->index == 1);
+        s.position = 2700;
+        CHECK(!time.update(f, s, {}, true, 100)->highlight);
+        CHECK(time.nextChange() == -1);
+        return 0;
+    }
     if (test == "CoarseClock") {
         // A whole-second position can arrive halfway through that second.
         // Such a sample is consistent with the interpolated clock.

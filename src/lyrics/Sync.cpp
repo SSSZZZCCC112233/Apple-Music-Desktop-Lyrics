@@ -8,7 +8,12 @@
 namespace lyrics {
 int64_t PlaybackClock::update(const Snapshot &s) {
     const auto age = s.age >= 0 && s.age <= 1200 && s.playing ? s.age : 0;
-    const int64_t sample = std::max<int64_t>(0, s.position);
+    auto sample = std::max<int64_t>(0, s.position);
+    // A slightly older precise publication can arrive after a newer one.
+    // Keep the high-water mark, except for a seek or a change of track.
+    if (s.active && playing && s.playing && s.epoch == epoch && !s.relocate &&
+        s.tick >= tick && sample < raw && raw - sample <= 120 && sample > 0)
+        sample = raw;
     const auto elapsed = static_cast<int64_t>(s.tick - tick);
     const bool jump = s.relocate || epoch != s.epoch || !s.active || s.tick < tick || sample < raw ||
                       sample > raw + elapsed + 2200;
@@ -18,7 +23,7 @@ int64_t PlaybackClock::update(const Snapshot &s) {
     } else if (!playing) {
         hold = 0;
         if (sample != raw)
-            value = sample;
+            value = sample + age;
     } else {
         const auto before = value;
         const auto wait = std::min(hold, elapsed);
@@ -33,6 +38,12 @@ int64_t PlaybackClock::update(const Snapshot &s) {
                 // A whole-second update can refer to any instant in this second.
                 // Keep the phase through a late publication instead of pausing
                 // interpolation for the apparent fractional-second difference.
+                hold = 0;
+            } else if (sample % 1000 != 0 && std::abs(reported - value) <= 120) {
+                // Smooth precision jitter without reversing a line already shown.
+                const auto limit = std::min<int64_t>(12, elapsed / 3);
+                value += std::clamp(reported - value, -limit, limit);
+                value = std::max(before, value);
                 hold = 0;
             } else if (std::abs(reported - value) > 350 || sample % 1000 != 0) {
                 // A delayed publish can lag a rendered line. Let the raw clock catch up.
@@ -446,17 +457,97 @@ void TailTimeline::observe(int index, int64_t position) {
     rejected = false;
     offset = center;
 }
+// Only spend panel reads close to a potential transition. A long intro or
+// instrumental break should not exhaust the observation budget.
+bool TailTimeline::needsAnchor(const Snapshot &s) const {
+    if (!calibrating(s.tick) || !s.playing || s.relocate || s.epoch != epoch)
+        return false;
+    auto it = std::lower_bound(cues.begin(), cues.end(), s.position - 600,
+                               [](const Cue &cue, int64_t t) { return cue.start < t; });
+    return it != cues.end() && it->start <= s.position + 2200;
+}
+// A validated Apple document gives the line times, but a whole-second media
+// clock can start between ticks. Only correct a consistent phase difference.
+void TailTimeline::calibrate(const Frame &f, const Snapshot &s, std::optional<size_t> row) {
+    // Losing the accessibility tree during a window transition is temporary.
+    // Preserve good samples, but do not count an unseen jump as a new anchor.
+    if (f.manual || !s.playing || s.relocate) {
+        last = -1;
+        return;
+    }
+    if (f.mode != Mode::Timed) {
+        if (panelTick && s.tick - panelTick > 500)
+            last = -1;
+        return;
+    }
+    panelTick = s.tick;
+    // Scroll can briefly report the bottom during initial positioning.
+    if (!canBridge(f)) {
+        last = -1;
+        return;
+    }
+    if (!row || *row >= f.rows.size() || int(*row) == last)
+        return;
+    const int previous = last;
+    last = int(*row);
+    if (previous < 0 || last != previous + 1)
+        return;
+    auto it = std::lower_bound(cues.begin(), cues.end(), s.position - 1200,
+                               [](const Cue &cue, int64_t t) { return cue.start < t; });
+    for (; it != cues.end() && it->start <= s.position + 1200; ++it) {
+        if (it->row != last || it->text != f.rows[*row].text || it == cues.begin() ||
+            (it - 1)->row != previous || (it - 1)->text != f.rows[previous].text)
+            continue;
+        // Follow a confirmed adjacent transition without shifting any later
+        // cue. The panel may scroll on before three useful anchors exist.
+        if ((it - 1)->start <= s.position && s.position < it->start)
+            confirmedStart = it->start;
+        samples.push_back(s.position - it->start);
+        if (samples.size() < 3)
+            return;
+        auto sorted = samples;
+        std::sort(sorted.begin(), sorted.end());
+        if (sorted.size() == 4)
+            calibrationUntil = 0;
+        for (size_t i = 2; i < sorted.size(); ++i) {
+            if (sorted[i] - sorted[i - 2] > 180)
+                continue;
+            calibrationUntil = 0;
+            const auto center = sorted[i - 1];
+            if (std::abs(center) >= 180) {
+                phase = center;
+                // A positive correction must not roll the visible line back.
+                phaseFloor = s.position;
+            }
+            return;
+        }
+        return;
+    }
+}
 std::optional<View> TailTimeline::update(const Frame &f, const Snapshot &s,
-                                         std::optional<size_t> observed, bool translate) {
+                                         std::optional<size_t> observed, bool translate, int delayMs) {
+    nextMs = -1;
     if (cues.empty() || s.epoch != epoch || f.epoch != epoch || !s.active)
         return {};
     if (s.relocate || f.manual) {
         last = -1;
+        if (s.relocate) {
+            phase = 0;
+            phaseFloor = -1;
+            confirmedStart = -1;
+            if (appleClock)
+                startCalibration(s.tick);
+        }
         // Seeking invalidates the previous transition, not a verified song offset.
         if (!ready()) {
             samples.clear();
             offset = 0;
         }
+    }
+    if (calibrating(s.tick)) {
+        if (needsAnchor(s))
+            ++anchorReads;
+        calibrate(f, s, observed);
     }
     if (!local) {
         if (f.manual && !ready())
@@ -478,15 +569,22 @@ std::optional<View> TailTimeline::update(const Frame &f, const Snapshot &s,
         if (!ready())
             return {};
     }
-    auto pos = s.position - offset;
+    // Keep the user adjustment out of the observed per-track offset.
+    auto pos = std::max(phaseFloor, s.position - phase) - offset - delayMs;
+    if (!delayMs)
+        pos = std::max(pos, confirmedStart);
     auto it = std::upper_bound(cues.begin(), cues.end(), pos,
                                [](auto t, const Cue &c) { return t < c.start; });
+    if (it != cues.end())
+        nextMs = it->start - pos;
     if (it == cues.begin())
         return View{s.title, s.artist};
     --it;
     const int index = int(it - cues.begin());
     const auto next = it + 1;
     const bool ended = it->end >= 0 && pos >= it->end;
+    if (it->end > pos && it->end >= 0 && (nextMs < 0 || it->end - pos < nextMs))
+        nextMs = it->end - pos;
     // A short breath should not flash the song title. A longer instrumental
     // previews the upcoming line. Keep the final phrase dimmed until track change.
     if (!local && it->row < 0)

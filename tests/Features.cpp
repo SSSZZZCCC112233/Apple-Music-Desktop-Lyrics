@@ -103,7 +103,7 @@ int main(int argc, char **argv) {
         VERIFY(!validScrubber(0, 200, 240000, false));
         VERIFY(!validScrubber(20, 10, 240000, false));
         VERIFY(!canSeek(0, true) && !canSeek(300, false) && canSeek(300, true));
-        VERIFY(delayMs(-100) == 0 && delayMs(11000) == 3000);
+        VERIFY(delayMs(-100) == -100 && delayMs(-4000) == -3000 && delayMs(11000) == 3000);
         VERIFY(commandAt(0, 600) == 0 && commandAt(599, 600) == 11 && commandAt(600, 600) == -1);
     } else if (test == "Themes") {
         Theme native;

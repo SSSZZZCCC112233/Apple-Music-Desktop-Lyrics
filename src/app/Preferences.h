@@ -98,7 +98,7 @@ inline RECT fit(RECT r, RECT a, UINT dpi) {
     return {x, y, x + w, y + h};
 }
 inline bool canSeek(long long duration, bool writable) { return duration > 0 && writable; }
-inline int delayMs(int d) { return std::clamp(d, 0, 3000); }
+inline int delayMs(int d) { return std::clamp(d, -3000, 3000); }
 inline int commandAt(int x, int width) { return x < 0 || x >= width ? -1 : x * 12 / width; }
 std::wstring encode(const Theme &);
 bool decode(const std::wstring &, Theme &);

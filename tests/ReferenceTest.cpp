@@ -2,6 +2,9 @@
 #include <iostream>
 int main() {
     using namespace reference;
+    if (lyricHeight(720, 30) != 470 || lyricHeight(720, 100) != 720 ||
+        lyricHeight(300, 0) != 300)
+        return 10;
     // Negative monitor coordinates and line at the very top of the clip.
     RECT bounds{-1500, 40, -500, 900}, area{-858, 120, -500, 848};
     auto crop = region(bounds, area, 1000, 860);
